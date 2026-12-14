@@ -32,6 +32,7 @@ import type {
   WorkflowStepDef,
 } from "@/lib/types";
 import { BENEFICIARY_LABELS } from "@/lib/types";
+import { TEXT_VALIDATION_PRESETS } from "@/lib/validation-presets";
 import { CopyFormModal } from "./CopyFormModal";
 
 interface ConnectorOption {
@@ -1205,6 +1206,119 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                                 </button>
                               </div>
                             </div>
+
+                            {/* Extra Config Bar for TEXT (Regex Validation Presets + MaxLength <= 255) */}
+                            {fld.type === "text" && (
+                              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                                <div className="sm:col-span-5">
+                                  <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                                    التحقق من الصيغة (Regular Expression)
+                                  </label>
+                                  <select
+                                    value={fld.validationPreset || "NONE"}
+                                    onChange={(e) =>
+                                      updateField(stepIdx, secIdx, fldIdx, {
+                                        validationPreset: e.target.value,
+                                      })
+                                    }
+                                    className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white font-semibold"
+                                  >
+                                    {TEXT_VALIDATION_PRESETS.map((p) => (
+                                      <option key={p.key} value={p.key}>
+                                        {p.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                <div className="sm:col-span-3">
+                                  <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                                    أقصى طول للحقل (1 - 255 حرف)
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={255}
+                                    value={fld.maxLength ?? 255}
+                                    onChange={(e) => {
+                                      const raw = Number(e.target.value);
+                                      const clamped = Number.isNaN(raw)
+                                        ? 255
+                                        : Math.min(Math.max(raw, 1), 255);
+                                      updateField(stepIdx, secIdx, fldIdx, { maxLength: clamped });
+                                    }}
+                                    className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white font-mono"
+                                  />
+                                </div>
+
+                                {fld.validationPreset === "CUSTOM" ? (
+                                  <>
+                                    <div className="sm:col-span-4">
+                                      <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                                        التعبير النمطي المخصص (Custom Regex)
+                                      </label>
+                                      <input
+                                        dir="ltr"
+                                        value={fld.customRegex || ""}
+                                        onChange={(e) =>
+                                          updateField(stepIdx, secIdx, fldIdx, {
+                                            customRegex: e.target.value,
+                                          })
+                                        }
+                                        placeholder="مثال: ^[A-Z]{2}[0-9]{4}$"
+                                        className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white font-mono text-[11px] text-left"
+                                      />
+                                    </div>
+                                    <div className="sm:col-span-12">
+                                      <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                                        رسالة الخطأ عند عدم المطابقة (اختياري)
+                                      </label>
+                                      <input
+                                        value={fld.validationMessage || ""}
+                                        onChange={(e) =>
+                                          updateField(stepIdx, secIdx, fldIdx, {
+                                            validationMessage: e.target.value,
+                                          })
+                                        }
+                                        placeholder="مثال: يرجى إدخال الرمز بالصيغة الصحيحة (حرفين متبوعة بـ 4 أرقام)"
+                                        className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white"
+                                      />
+                                    </div>
+                                  </>
+                                ) : (
+                                  <div className="sm:col-span-4">
+                                    {(() => {
+                                      const preset = TEXT_VALIDATION_PRESETS.find(
+                                        (p) => p.key === (fld.validationPreset || "NONE")
+                                      );
+                                      if (!preset || preset.key === "NONE") {
+                                        return (
+                                          <div className="text-[11px] text-slate-400 pt-4">
+                                            الحد الأقصى المسموح للنص القصير: 255 حرفاً.
+                                          </div>
+                                        );
+                                      }
+                                      return (
+                                        <div className="pt-3">
+                                          <div className="text-[10px] text-slate-500">
+                                            مثال مقبول:{" "}
+                                            <span className="font-mono font-bold text-[#1B8354]">
+                                              {preset.example}
+                                            </span>
+                                          </div>
+                                          <div
+                                            dir="ltr"
+                                            className="text-[10px] font-mono text-slate-400 truncate text-left"
+                                          >
+                                            {preset.pattern}
+                                          </div>
+                                        </div>
+                                      );
+                                    })()}
+                                  </div>
+                                )}
+                              </div>
+                            )}
 
                             {/* Extra Config Bar for DYNAMIC_SELECT */}
                             {fld.type === "dynamic_select" && (

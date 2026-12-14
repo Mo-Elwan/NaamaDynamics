@@ -53,6 +53,11 @@ export interface FormField {
   integrationConnectorId?: string;
   integrationResponsePath?: string; // e.g. "data.crStatus" or "data.items"
   integrationTriggerFieldKey?: string; // re-fetch when this field changes
+  // For text field validation & max length (capped at 255)
+  validationPreset?: string; // NONE | EMAIL | SA_MOBILE | SA_NATIONAL_ID | SA_CR_NUMBER | SA_UNIFIED_NO | SA_IBAN | ARABIC_ONLY | ENGLISH_ONLY | NUMBERS_ONLY | URL | CUSTOM
+  customRegex?: string;
+  validationMessage?: string;
+  maxLength?: number;
 }
 
 export interface FormSection {

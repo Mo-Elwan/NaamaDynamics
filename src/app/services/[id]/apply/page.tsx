@@ -32,6 +32,7 @@ import type {
   ParsedService,
 } from "@/lib/types";
 import { BENEFICIARY_LABELS } from "@/lib/types";
+import { TEXT_VALIDATION_PRESETS, validateTextFieldValue } from "@/lib/validation-presets";
 import { useNafath } from "@/components/NafathContext";
 
 export default function DynamicServiceApplyPage() {
@@ -116,14 +117,22 @@ export default function DynamicServiceApplyPage() {
           continue;
         }
         for (const field of sec.fields) {
-          if (field.required && !field.hidden) {
-            const val = formData[field.key];
+          if (field.hidden) continue;
+          const val = formData[field.key];
+          if (field.required) {
             if (
               val === undefined ||
               val === null ||
               (typeof val === "string" && val.trim() === "")
             ) {
               setErrorMsg(`الحقل "${field.label}" إلزامي، يرجى تعبئته قبل الانتقال للخطوة التالية.`);
+              return false;
+            }
+          }
+          if (field.type === "text" && typeof val === "string" && val.length > 0) {
+            const regexErr = validateTextFieldValue(val, field);
+            if (regexErr) {
+              setErrorMsg(regexErr);
               return false;
             }
           }
@@ -944,13 +953,39 @@ function DynamicFieldInput({
           className="w-full px-3 py-2.5 rounded-md border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#1B8354] focus:ring-2 focus:ring-[#1B8354]/15"
         />
       ) : (
-        <input
-          type={htmlInputType}
-          value={String(value || "")}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={field.placeholder || ""}
-          className="w-full px-3 py-2.5 rounded-md border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#1B8354] focus:ring-2 focus:ring-[#1B8354]/15"
-        />
+        <>
+          <input
+            type={htmlInputType}
+            maxLength={
+              field.type === "text"
+                ? Math.min(Math.max(Number(field.maxLength) || 255, 1), 255)
+                : undefined
+            }
+            value={String(value || "")}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={
+              field.placeholder ||
+              (field.type === "text" && field.validationPreset
+                ? TEXT_VALIDATION_PRESETS.find((p) => p.key === field.validationPreset)?.example ||
+                  ""
+                : "")
+            }
+            className="w-full px-3 py-2.5 rounded-md border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#1B8354] focus:ring-2 focus:ring-[#1B8354]/15"
+          />
+          {field.type === "text" && (
+            <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400">
+              <span>
+                {field.validationPreset && field.validationPreset !== "NONE"
+                  ? TEXT_VALIDATION_PRESETS.find((p) => p.key === field.validationPreset)?.label
+                  : ""}
+              </span>
+              <span className="font-mono">
+                {String(value || "").length} /{" "}
+                {Math.min(Math.max(Number(field.maxLength) || 255, 1), 255)}
+              </span>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
@@ -1220,10 +1255,17 @@ function RepeatableSectionCard({
   const handleAddRow = () => {
     setRowError(null);
     for (const f of visibleFields) {
+      const val = draft[f.key];
       if (f.required) {
-        const val = draft[f.key];
         if (val === undefined || val === null || (typeof val === "string" && val.trim() === "")) {
           setRowError(`يرجى تعبئة الحقل الإلزامي "${f.label}" قبل الإضافة للجدول.`);
+          return;
+        }
+      }
+      if (f.type === "text" && typeof val === "string" && val.length > 0) {
+        const regexErr = validateTextFieldValue(val, f);
+        if (regexErr) {
+          setRowError(regexErr);
           return;
         }
       }
