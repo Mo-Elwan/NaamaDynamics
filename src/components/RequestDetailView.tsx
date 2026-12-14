@@ -34,6 +34,15 @@ interface ActiveTransition {
   requiresComment: boolean;
 }
 
+interface StateMachineStage {
+  id: string;
+  order: number;
+  code: string;
+  nameAr: string;
+  actorType: string;
+  isEnd: boolean;
+}
+
 const TRANSITION_BTN_CLASS: Record<string, string> = {
   green: "bg-[#1B8354] hover:bg-[#146C43] text-white",
   amber: "bg-[#F5B014] hover:bg-amber-500 text-slate-900",
@@ -47,7 +56,10 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
   const isAdmin = mode === "admin";
 
   const [reqData, setReqData] = useState<
-    (ParsedRequest & { activeTransitions?: ActiveTransition[] }) | null
+    (ParsedRequest & {
+      activeTransitions?: ActiveTransition[];
+      stateMachineStages?: StateMachineStage[];
+    }) | null
   >(null);
   const [loading, setLoading] = useState(true);
   const [comment, setComment] = useState("");
@@ -62,6 +74,7 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
       if (res.ok) {
         const parsed = (await res.json()) as ParsedRequest & {
           activeTransitions?: ActiveTransition[];
+          stateMachineStages?: StateMachineStage[];
         };
         setReqData(parsed);
         setEditFormData(parsed.formData || {});
@@ -136,9 +149,19 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
     );
   }
 
-  const statusMeta = REQUEST_STATUS_META[reqData.status] || REQUEST_STATUS_META.IN_PROGRESS;
+  const smStages = reqData.stateMachineStages || [];
+  const currentSmStage = reqData.currentStageCode
+    ? smStages.find((s) => s.code === reqData.currentStageCode)
+    : null;
+  const isReturnedToBeneficiary =
+    reqData.status === "RETURNED_FOR_EDIT" || currentSmStage?.actorType === "BENEFICIARY";
+  const effectiveStatusKey = isReturnedToBeneficiary ? "RETURNED_FOR_EDIT" : reqData.status;
+  const statusMeta = REQUEST_STATUS_META[effectiveStatusKey] || REQUEST_STATUS_META.IN_PROGRESS;
   const currentStep = reqData.workflowSnapshot[reqData.currentStepIndex];
   const integrationEntries = Object.entries(reqData.integrationOutputs || {});
+  const currentSmIndex = currentSmStage
+    ? smStages.findIndex((s) => s.code === currentSmStage.code)
+    : -1;
 
   return (
     <div className={isAdmin ? "space-y-6" : ""}>
@@ -215,45 +238,86 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
                 مسار معالجة الطلب (Workflow Snapshot v{reqData.serviceVersion}):
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {reqData.workflowSnapshot.map((step, idx) => {
-                  const isDone =
-                    reqData.status === "COMPLETED" || idx < reqData.currentStepIndex;
-                  const isCurrent =
-                    reqData.status !== "COMPLETED" &&
-                    reqData.status !== "REJECTED" &&
-                    idx === reqData.currentStepIndex;
-                  return (
-                    <div
-                      key={step.id}
-                      className={`p-3 rounded-lg border text-xs transition ${
-                        isDone
-                          ? "bg-[#E6F4EC] border-[#1B8354]/40 text-[#0B4F32]"
-                          : isCurrent
-                            ? "bg-[#F0F7F4] border-[#1B8354] text-slate-900 ring-1 ring-[#1B8354]"
-                            : "bg-slate-50 border-slate-200 text-slate-500"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="font-bold">المرحلة {idx + 1}</span>
-                        {step.type === "WSO2" ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-bold">
-                            <Cpu className="w-3 h-3" />
-                            WSO2
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 text-[#0B4F32] text-[10px] font-bold">
-                            <UserCheck className="w-3 h-3" />
-                            موظف
-                          </span>
-                        )}
-                      </div>
-                      <div className="font-bold text-xs leading-snug">{step.name}</div>
-                      {step.assignedRole && (
-                        <div className="text-[11px] opacity-75 mt-1">{step.assignedRole}</div>
-                      )}
-                    </div>
-                  );
-                })}
+                {smStages.length > 0
+                  ? smStages.map((st, idx) => {
+                      const isCurrent = reqData.currentStageCode === st.code;
+                      const isDone =
+                        reqData.status === "COMPLETED" ||
+                        (currentSmIndex > -1 && idx < currentSmIndex && !isCurrent);
+                      return (
+                        <div
+                          key={st.id}
+                          className={`p-3 rounded-lg border text-xs transition ${
+                            isCurrent
+                              ? st.actorType === "BENEFICIARY"
+                                ? "bg-amber-50 border-amber-400 text-amber-900 ring-1 ring-amber-400"
+                                : "bg-[#F0F7F4] border-[#1B8354] text-slate-900 ring-1 ring-[#1B8354]"
+                              : isDone
+                                ? "bg-[#E6F4EC] border-[#1B8354]/40 text-[#0B4F32]"
+                                : "bg-slate-50 border-slate-200 text-slate-500"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="font-bold">المرحلة {idx + 1}</span>
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${
+                                st.actorType === "BENEFICIARY"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : st.actorType === "SYSTEM"
+                                    ? "bg-indigo-100 text-indigo-700"
+                                    : "bg-emerald-100 text-[#0B4F32]"
+                              }`}
+                            >
+                              {st.actorType === "BENEFICIARY"
+                                ? "المستفيد"
+                                : st.actorType === "SYSTEM"
+                                  ? "نظام"
+                                  : "موظف"}
+                            </span>
+                          </div>
+                          <div className="font-bold text-xs leading-snug">{st.nameAr}</div>
+                        </div>
+                      );
+                    })
+                  : reqData.workflowSnapshot.map((step, idx) => {
+                      const isDone =
+                        reqData.status === "COMPLETED" || idx < reqData.currentStepIndex;
+                      const isCurrent =
+                        reqData.status !== "COMPLETED" &&
+                        reqData.status !== "REJECTED" &&
+                        idx === reqData.currentStepIndex;
+                      return (
+                        <div
+                          key={step.id}
+                          className={`p-3 rounded-lg border text-xs transition ${
+                            isDone
+                              ? "bg-[#E6F4EC] border-[#1B8354]/40 text-[#0B4F32]"
+                              : isCurrent
+                                ? "bg-[#F0F7F4] border-[#1B8354] text-slate-900 ring-1 ring-[#1B8354]"
+                                : "bg-slate-50 border-slate-200 text-slate-500"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="font-bold">المرحلة {idx + 1}</span>
+                            {step.type === "WSO2" ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-bold">
+                                <Cpu className="w-3 h-3" />
+                                WSO2
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 text-[#0B4F32] text-[10px] font-bold">
+                                <UserCheck className="w-3 h-3" />
+                                موظف
+                              </span>
+                            )}
+                          </div>
+                          <div className="font-bold text-xs leading-snug">{step.name}</div>
+                          {step.assignedRole && (
+                            <div className="text-[11px] opacity-75 mt-1">{step.assignedRole}</div>
+                          )}
+                        </div>
+                      );
+                    })}
               </div>
             </div>
           </div>
@@ -297,45 +361,86 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
                 تسلسل مراحل المعالجة في محرك سير العمل (Workflow Snapshot v{reqData.serviceVersion}):
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {reqData.workflowSnapshot.map((step, idx) => {
-                  const isDone =
-                    reqData.status === "COMPLETED" || idx < reqData.currentStepIndex;
-                  const isCurrent =
-                    reqData.status !== "COMPLETED" &&
-                    reqData.status !== "REJECTED" &&
-                    idx === reqData.currentStepIndex;
-                  return (
-                    <div
-                      key={step.id}
-                      className={`p-3.5 rounded-lg border text-xs transition ${
-                        isDone
-                          ? "bg-[#1B8354]/20 border-[#1B8354] text-emerald-100"
-                          : isCurrent
-                            ? "bg-white/10 border-[#4ADE80] text-white ring-1 ring-[#4ADE80]"
-                            : "bg-white/5 border-slate-700 text-slate-400"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1.5">
-                        <span className="font-bold">المرحلة {idx + 1}</span>
-                        {step.type === "WSO2" ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-500/30 text-indigo-200 text-[10px] font-bold">
-                            <Cpu className="w-3 h-3" />
-                            WSO2
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
-                            <UserCheck className="w-3 h-3" />
-                            موظف
-                          </span>
-                        )}
-                      </div>
-                      <div className="font-bold text-sm leading-snug">{step.name}</div>
-                      {step.assignedRole && (
-                        <div className="text-[11px] opacity-80 mt-1">{step.assignedRole}</div>
-                      )}
-                    </div>
-                  );
-                })}
+                {smStages.length > 0
+                  ? smStages.map((st, idx) => {
+                      const isCurrent = reqData.currentStageCode === st.code;
+                      const isDone =
+                        reqData.status === "COMPLETED" ||
+                        (currentSmIndex > -1 && idx < currentSmIndex && !isCurrent);
+                      return (
+                        <div
+                          key={st.id}
+                          className={`p-3.5 rounded-lg border text-xs transition ${
+                            isCurrent
+                              ? st.actorType === "BENEFICIARY"
+                                ? "bg-amber-500/20 border-amber-400 text-amber-100 ring-1 ring-amber-400"
+                                : "bg-white/10 border-[#4ADE80] text-white ring-1 ring-[#4ADE80]"
+                              : isDone
+                                ? "bg-[#1B8354]/20 border-[#1B8354] text-emerald-100"
+                                : "bg-white/5 border-slate-700 text-slate-400"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between mb-1.5">
+                            <span className="font-bold">المرحلة {idx + 1}</span>
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${
+                                st.actorType === "BENEFICIARY"
+                                  ? "bg-amber-400/25 text-amber-200"
+                                  : st.actorType === "SYSTEM"
+                                    ? "bg-indigo-500/30 text-indigo-200"
+                                    : "bg-emerald-500/20 text-emerald-200"
+                              }`}
+                            >
+                              {st.actorType === "BENEFICIARY"
+                                ? "المستفيد"
+                                : st.actorType === "SYSTEM"
+                                  ? "نظام"
+                                  : "موظف"}
+                            </span>
+                          </div>
+                          <div className="font-bold text-sm leading-snug">{st.nameAr}</div>
+                        </div>
+                      );
+                    })
+                  : reqData.workflowSnapshot.map((step, idx) => {
+                      const isDone =
+                        reqData.status === "COMPLETED" || idx < reqData.currentStepIndex;
+                      const isCurrent =
+                        reqData.status !== "COMPLETED" &&
+                        reqData.status !== "REJECTED" &&
+                        idx === reqData.currentStepIndex;
+                      return (
+                        <div
+                          key={step.id}
+                          className={`p-3.5 rounded-lg border text-xs transition ${
+                            isDone
+                              ? "bg-[#1B8354]/20 border-[#1B8354] text-emerald-100"
+                              : isCurrent
+                                ? "bg-white/10 border-[#4ADE80] text-white ring-1 ring-[#4ADE80]"
+                                : "bg-white/5 border-slate-700 text-slate-400"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between mb-1.5">
+                            <span className="font-bold">المرحلة {idx + 1}</span>
+                            {step.type === "WSO2" ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-500/30 text-indigo-200 text-[10px] font-bold">
+                                <Cpu className="w-3 h-3" />
+                                WSO2
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
+                                <UserCheck className="w-3 h-3" />
+                                موظف
+                              </span>
+                            )}
+                          </div>
+                          <div className="font-bold text-sm leading-snug">{step.name}</div>
+                          {step.assignedRole && (
+                            <div className="text-[11px] opacity-80 mt-1">{step.assignedRole}</div>
+                          )}
+                        </div>
+                      );
+                    })}
               </div>
             </div>
           </div>
@@ -352,8 +457,9 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
       >
         {/* Right 8 cols: Action Panel + Form Data + WSO2 Outputs */}
         <div className="lg:col-span-8 space-y-6">
-          {/* EMPLOYEE ACTION PANEL — ONLY in Admin Portal */}
+          {/* EMPLOYEE ACTION PANEL — ONLY in Admin Portal when NOT returned to beneficiary */}
           {isAdmin &&
+            !isReturnedToBeneficiary &&
             (reqData.status === "IN_PROGRESS" || reqData.status === "ON_HOLD") &&
             ((reqData.activeTransitions && reqData.activeTransitions.length > 0) ||
               currentStep?.type === "HUMAN") && (
@@ -459,7 +565,7 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
           )}
 
           {/* ADMIN NOTICE WHEN RETURNED FOR EDIT */}
-          {isAdmin && reqData.status === "RETURNED_FOR_EDIT" && (
+          {isAdmin && isReturnedToBeneficiary && (
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 flex items-start gap-3">
               <RotateCcw className="w-5 h-5 text-amber-700 mt-0.5 shrink-0" />
               <div className="text-xs space-y-1">
@@ -468,14 +574,15 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
                 </h2>
                 <p className="text-amber-800">
                   <strong>ملاحظة الإرجاع:</strong>{" "}
-                  {reqData.returnReason || "بانتظار قيام المستفيد بتحديث البيانات وإعادة الإرسال من البوابة الخارجية."}
+                  {reqData.returnReason ||
+                    "بانتظار قيام المستفيد بتحديث البيانات وإعادة الإرسال من البوابة الخارجية."}
                 </p>
               </div>
             </div>
           )}
 
           {/* BENEFICIARY EDIT & RESUBMIT PANEL — ONLY in External Beneficiary Portal */}
-          {!isAdmin && reqData.status === "RETURNED_FOR_EDIT" && (
+          {!isAdmin && isReturnedToBeneficiary && (
             <div className="bg-amber-50 border-2 border-amber-300 rounded-xl p-6 space-y-4">
               <div className="flex items-start gap-3">
                 <RotateCcw className="w-5 h-5 text-amber-700 mt-0.5 shrink-0" />

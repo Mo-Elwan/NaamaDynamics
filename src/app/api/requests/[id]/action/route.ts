@@ -54,15 +54,47 @@ export async function POST(
         (s) => s.code === transition.toStageCode
       );
 
+      const actionCodeUpper = (transition.actionCode || "").toUpperCase();
+      const actionName = transition.actionNameAr || "";
+      const targetName = targetStage?.nameAr || transition.toStageNameAr || "";
+
+      const isReturnAction =
+        targetStage?.actorType === "BENEFICIARY" ||
+        transition.toStageCode === "ReturnedForUpdate" ||
+        actionCodeUpper === "RETURN" ||
+        actionCodeUpper.includes("RETURN") ||
+        actionName.includes("إرجاع") ||
+        actionName.includes("ارجاع") ||
+        targetName.includes("معاد") ||
+        targetName.includes("مُعاد");
+
+      const isRejectAction =
+        transition.toStageCode === "RejectedFinal" ||
+        actionCodeUpper === "REJECT" ||
+        actionCodeUpper.includes("REJECT") ||
+        transition.actionColor === "red" ||
+        actionName.includes("رفض");
+
+      const isHoldAction =
+        transition.toStageCode === "TemporarilyOnHold" ||
+        actionCodeUpper === "HOLD" ||
+        actionCodeUpper.includes("HOLD") ||
+        actionName.includes("تعليق");
+
+      const isCompleteAction =
+        transition.toStageCode === "ApprovedCompleted" ||
+        Boolean(targetStage?.isEnd) ||
+        actionCodeUpper === "COMPLETE";
+
       let nextStatus: string = "IN_PROGRESS";
-      if (transition.toStageCode === "ApprovedCompleted" || (targetStage?.isEnd && transition.actionCode === "APPROVE")) {
-        nextStatus = "COMPLETED";
-      } else if (transition.toStageCode === "RejectedFinal" || transition.actionCode === "REJECT") {
-        nextStatus = "REJECTED";
-      } else if (transition.toStageCode === "ReturnedForUpdate" || transition.actionCode === "RETURN") {
+      if (isReturnAction) {
         nextStatus = "RETURNED_FOR_EDIT";
-      } else if (transition.toStageCode === "TemporarilyOnHold" || transition.actionCode === "HOLD") {
+      } else if (isRejectAction) {
+        nextStatus = "REJECTED";
+      } else if (isHoldAction) {
         nextStatus = "ON_HOLD";
+      } else if (isCompleteAction) {
+        nextStatus = "COMPLETED";
       }
 
       await prisma.requestLog.create({
@@ -76,7 +108,7 @@ export async function POST(
           action: transition.actionCode,
           comment:
             comment?.trim() ||
-            `تم تنفيذ الإجراء "${transition.actionNameAr}" والانتقال إلى "${targetStage?.nameAr || transition.toStageNameAr}".`,
+            `تم تنفيذ الإجراء "${transition.actionNameAr}" والانتقال إلى "${targetName}".`,
         },
       });
 
@@ -84,7 +116,7 @@ export async function POST(
         where: { id },
         data: {
           currentStageCode: targetStage?.code || transition.toStageCode,
-          currentStageName: targetStage?.nameAr || transition.toStageNameAr,
+          currentStageName: targetName,
           status: nextStatus,
           returnReason: nextStatus === "RETURNED_FOR_EDIT" ? comment || "يرجى استكمال البيانات" : null,
         },
@@ -176,9 +208,19 @@ export async function POST(
     }
 
     if (action === "RESUBMIT") {
-      const reviewStage = reqRecord.service.workflow?.stages.find(
-        (s) => s.code === "InitialReview" || s.isStart
-      );
+      const stages = reqRecord.service.workflow?.stages || [];
+      const currentSmStage = reqRecord.currentStageCode
+        ? stages.find((s) => s.code === reqRecord.currentStageCode)
+        : null;
+      const resubmitTransition = currentSmStage?.transitions.find((t) => t.isActive);
+      const nextStageFromTransition = resubmitTransition
+        ? stages.find((s) => s.code === resubmitTransition.toStageCode)
+        : null;
+      const reviewStage =
+        nextStageFromTransition ||
+        stages.find((s) => s.isStart) ||
+        stages.find((s) => s.code === "InitialReview") ||
+        stages[0];
 
       await prisma.serviceRequest.update({
         where: { id },
