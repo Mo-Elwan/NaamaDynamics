@@ -1159,55 +1159,6 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                               </div>
                             </div>
 
-                            {/* Bilingual, SSO Mapping & Hide Question Bar (from السؤال.png) */}
-                            <div className="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center text-[11px]">
-                              <div className="sm:col-span-4">
-                                <input
-                                  dir="ltr"
-                                  value={fld.labelEn || ""}
-                                  onChange={(e) =>
-                                    updateField(stepIdx, secIdx, fldIdx, { labelEn: e.target.value })
-                                  }
-                                  placeholder="عنوان السؤال بالإنجليزية (English Label)"
-                                  className="w-full px-2.5 py-1 rounded border border-slate-200 bg-slate-50 text-left"
-                                />
-                              </div>
-                              <div className="sm:col-span-5">
-                                <select
-                                  value={fld.ssoMapping || ""}
-                                  onChange={(e) =>
-                                    updateField(stepIdx, secIdx, fldIdx, {
-                                      ssoMapping: e.target.value || undefined,
-                                    })
-                                  }
-                                  className="w-full px-2.5 py-1 rounded border border-slate-200 bg-slate-50"
-                                >
-                                  <option value="">-- ربط بالدخول الموحد (SSO / نفاذ - اختياري) --</option>
-                                  <option value="fullName">اسم مقدم الطلب (SSO: fullName)</option>
-                                  <option value="nationalId">رقم الهوية الوطنية (SSO: nationalId)</option>
-                                  <option value="email">البريد الإلكتروني (SSO: email)</option>
-                                  <option value="phone">رقم الجوال (SSO: phone)</option>
-                                  <option value="orgName">اسم المنشأة (SSO: orgName)</option>
-                                  <option value="crNumber">السجل التجاري (SSO: crNumber)</option>
-                                </select>
-                              </div>
-                              <div className="sm:col-span-3 flex justify-end">
-                                <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-600">
-                                  <input
-                                    type="checkbox"
-                                    checked={Boolean(fld.hidden)}
-                                    onChange={(e) =>
-                                      updateField(stepIdx, secIdx, fldIdx, {
-                                        hidden: e.target.checked,
-                                      })
-                                    }
-                                    className="accent-slate-600"
-                                  />
-                                  <span>إخفاء السؤال</span>
-                                </label>
-                              </div>
-                            </div>
-
                             {/* Extra Config Bar for DYNAMIC_SELECT */}
                             {fld.type === "dynamic_select" && (
                               <div className="p-3 rounded-lg bg-[#F0F7F4] border border-emerald-200 grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
