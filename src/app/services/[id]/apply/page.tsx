@@ -1431,12 +1431,7 @@ function RepeatableSectionCard({
                 <th className="py-2.5 px-3 font-bold">#</th>
                 {visibleFields.map((fld) => (
                   <th key={fld.id} className="py-2.5 px-3 font-bold">
-                    <span>{fld.label}</span>
-                    {fld.preventDuplicate && (
-                      <span className="mr-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">
-                        فريد
-                      </span>
-                    )}
+                    {fld.label}
                   </th>
                 ))}
                 <th className="py-2.5 px-3 font-bold text-left">حذف</th>
