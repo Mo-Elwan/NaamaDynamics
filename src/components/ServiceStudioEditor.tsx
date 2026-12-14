@@ -116,7 +116,31 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
     }>
   >([]);
   const [stateWorkflows, setStateWorkflows] = useState<
-    Array<{ id: string; code: string; nameAr: string; isDefault: boolean }>
+    Array<{
+      id: string;
+      code: string;
+      nameAr: string;
+      description?: string;
+      isDefault: boolean;
+      stages: Array<{
+        id: string;
+        order: number;
+        code: string;
+        nameAr: string;
+        actorType: string;
+        isStart: boolean;
+        isEnd: boolean;
+        transitions: Array<{
+          id: string;
+          actionNameAr: string;
+          actionColor: string;
+          toStageNameAr: string;
+          toStageCode: string;
+          requiresComment: boolean;
+        }>;
+        actors: Array<{ id: string; group: { id: string; nameAr: string } }>;
+      }>;
+    }>
   >([]);
   const [lookupTables, setLookupTables] = useState<
     Array<{ code: string; name: string; parentTableCode?: string | null }>
@@ -174,11 +198,13 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
 
     fetch("/api/workflows")
       .then((r) => r.json())
-      .then((data: { workflows?: Array<{ id: string; code: string; nameAr: string; isDefault: boolean }> }) => {
-        if (data.workflows) {
+      .then((data) => {
+        if (Array.isArray(data?.workflows)) {
           setStateWorkflows(data.workflows);
           if (!serviceId) {
-            const def = data.workflows.find((w) => w.isDefault) || data.workflows[0];
+            const def =
+              data.workflows.find((w: { isDefault: boolean }) => w.isDefault) ||
+              data.workflows[0];
             if (def) setWorkflowId(def.id);
           }
         }
@@ -744,7 +770,7 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
               <div className="lg:col-span-4 space-y-5">
                 <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
                   <h3 className="font-bold text-[#1B8354] text-sm">
-                    ربط الخدمة بالنظام ومسار العمل
+                    ربط الخدمة بالنظام والمجموعة الفرعية
                   </h3>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
@@ -786,24 +812,6 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                       </select>
                     </div>
                   )}
-
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      مسار العمل المعتمد (State-Machine Workflow)
-                    </label>
-                    <select
-                      value={workflowId}
-                      onChange={(e) => setWorkflowId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
-                    >
-                      <option value="">-- استخدام خطوات المسار المخصصة --</option>
-                      {stateWorkflows.map((wf) => (
-                        <option key={wf.id} value={wf.id}>
-                          {wf.nameAr} ({wf.code})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
                 </div>
 
                 <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
@@ -1489,255 +1497,233 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
           </div>
         )}
 
-        {/* TAB 3: DYNAMIC SEQUENTIAL WORKFLOW & WSO2 BUILDER */}
-        {activeTab === "workflow" && (
-          <div className="space-y-6 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F0F7F4] p-4 rounded-xl border border-emerald-100">
-              <div>
-                <h2 className="font-bold text-slate-900 text-sm">
-                  مصمم مسار العمل المتسلسل (Workflow Designer)
-                </h2>
-                <p className="text-slate-600 mt-0.5">
-                  أضف أو احذف أو أعد ترتيب خطوات المعالجة (خطوات موظفين + خطوات تكامل WSO2 تلقائية)
-                  بدون أي تدخل برمجي.
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={addHumanStep}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white font-bold cursor-pointer"
-                >
-                  <UserCheck className="w-4 h-4" />
-                  + خطوة مراجعة موظف
-                </button>
-                <button
-                  type="button"
-                  onClick={addWso2Step}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer"
-                >
-                  <Cpu className="w-4 h-4" />
-                  + خطوة تكامل WSO2
-                </button>
-              </div>
-            </div>
+        {/* TAB 3: SELECT & PREVIEW APPROVED WORKFLOW (READ-ONLY) */}
+        {activeTab === "workflow" && (() => {
+          const selectedWf = stateWorkflows.find((w) => w.id === workflowId);
+          const colorCls: Record<string, string> = {
+            green: "bg-[#1B8354] text-white",
+            amber: "bg-[#F5B014] text-slate-900",
+            slate: "bg-[#64748B] text-white",
+            red: "bg-[#DC3545] text-white",
+            indigo: "bg-indigo-600 text-white",
+          };
 
-            {/* Available Dynamic Variables Reference */}
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
-              <div className="font-bold text-slate-700">
-                المتغيرات الديناميكية المتاحة للاستخدام داخل قوالب WSO2 (انقر للنسخ):
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  "{{applicant.nationalId}}",
-                  "{{applicant.fullName}}",
-                  "{{applicant.crNumber}}",
-                  "{{applicant.orgName}}",
-                  "{{request.requestNumber}}",
-                  ...allFieldKeys.map((f) => `{{form.${f.key}}}`),
-                ].map((token) => (
-                  <button
-                    key={token}
-                    type="button"
-                    onClick={() => navigator.clipboard?.writeText(token)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-slate-300 hover:border-[#1B8354] font-mono text-[11px] text-slate-700 cursor-pointer"
+          return (
+            <div className="space-y-6 text-xs">
+              {/* Workflow Selector Card */}
+              <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-extrabold text-[#1B8354] flex items-center gap-2">
+                      <GitBranch className="w-5 h-5" />
+                      اختيار مسار العمل المعتمد للخدمة
+                    </h2>
+                    <p className="text-slate-500 mt-1">
+                      اختر أحد مسارات العمل المعرّفة مركزياً، وسيظهر لك المسار الكامل بمراحله
+                      وإجراءاته وصلاحياته للعرض فقط أدناه.
+                    </p>
+                  </div>
+                  <Link
+                    href="/admin/workflows"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 bg-white hover:border-[#1B8354] text-slate-700 font-bold"
                   >
-                    <Copy className="w-3 h-3 text-slate-400" />
-                    {token}
-                  </button>
-                ))}
-              </div>
-            </div>
+                    <ExternalLink className="w-3.5 h-3.5 text-[#1B8354]" />
+                    إدارة وتعديل مسارات العمل
+                  </Link>
+                </div>
 
-            {/* Sequential Steps List */}
-            <div className="space-y-4">
-              {workflowSteps.map((ws, idx) => (
-                <div
-                  key={ws.id}
-                  className={`rounded-xl border-2 p-5 bg-white space-y-4 ${
-                    ws.type === "WSO2" ? "border-indigo-200" : "border-emerald-200"
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
-                      <span
-                        className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-white ${
-                          ws.type === "WSO2" ? "bg-indigo-600" : "bg-[#1B8354]"
-                        }`}
-                      >
-                        {idx + 1}
-                      </span>
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] ${
-                          ws.type === "WSO2"
-                            ? "bg-indigo-50 text-indigo-700"
-                            : "bg-[#E6F4EC] text-[#1B8354]"
-                        }`}
-                      >
-                        {ws.type === "WSO2" ? "تكامل آلي عبر WSO2" : "خطوة مراجعة بشرية"}
+                <div className="max-w-xl">
+                  <label className="block font-bold text-slate-700 mb-1.5">
+                    مسار العمل المرتبط بالخدمة *
+                  </label>
+                  <select
+                    value={workflowId}
+                    onChange={(e) => setWorkflowId(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900 focus:outline-none focus:border-[#1B8354]"
+                  >
+                    <option value="">-- اختر مسار العمل من القائمة --</option>
+                    {stateWorkflows.map((wf) => (
+                      <option key={wf.id} value={wf.id}>
+                        {wf.nameAr} ({wf.stages?.length || 0} مراحل)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Full Read-Only Preview of Selected Workflow */}
+              {selectedWf ? (
+                <div className="space-y-5">
+                  {/* Horizontal Visual Flow Strip */}
+                  <div className="bg-[#F0F7F4] rounded-xl border border-emerald-200 p-5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="text-[11px] font-bold text-[#146C43]">
+                          معاينة مسار العمل المختار (للعرض فقط):
+                        </span>
+                        <h3 className="text-base font-extrabold text-slate-900 mt-0.5">
+                          {selectedWf.nameAr}
+                        </h3>
+                      </div>
+                      <span className="px-3 py-1 rounded-full bg-white border border-emerald-200 text-[#1B8354] font-bold">
+                        {selectedWf.stages.length} مراحل
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={() => moveWorkflowStep(idx, -1)}
-                        className="p-1.5 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-30 cursor-pointer"
-                        title="تحريك لأعلى"
-                      >
-                        <ArrowUp className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === workflowSteps.length - 1}
-                        onClick={() => moveWorkflowStep(idx, 1)}
-                        className="p-1.5 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-30 cursor-pointer"
-                        title="تحريك لأسفل"
-                      >
-                        <ArrowDown className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => removeWorkflowStep(idx)}
-                        className="p-1.5 rounded text-rose-600 hover:bg-rose-50 cursor-pointer"
-                        title="حذف الخطوة"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                      {selectedWf.stages.map((st, i) => (
+                        <React.Fragment key={st.id}>
+                          <div
+                            className={`shrink-0 px-3.5 py-2 rounded-lg border bg-white flex items-center gap-2 ${
+                              st.isEnd ? "border-slate-400" : "border-emerald-200"
+                            }`}
+                          >
+                            <span
+                              className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                                st.isEnd
+                                  ? "bg-slate-800 text-white"
+                                  : "bg-[#1B8354] text-white"
+                              }`}
+                            >
+                              {i + 1}
+                            </span>
+                            <span className="font-bold text-slate-800 whitespace-nowrap">
+                              {st.nameAr}
+                            </span>
+                          </div>
+                          {i < selectedWf.stages.length - 1 && (
+                            <ArrowLeft className="w-4 h-4 text-emerald-500 shrink-0" />
+                          )}
+                        </React.Fragment>
+                      ))}
                     </div>
                   </div>
 
-                  {ws.type === "HUMAN" ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <div>
-                        <label className="block font-semibold text-slate-700 mb-1">اسم الخطوة</label>
-                        <input
-                          value={ws.name}
-                          onChange={(e) => updateWorkflowStep(idx, { name: e.target.value })}
-                          className="w-full px-3 py-2 rounded-lg border border-slate-300"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-slate-700 mb-1">
-                          الدور / الإدارة المسؤولة
-                        </label>
-                        <input
-                          value={ws.assignedRole || ""}
-                          onChange={(e) => updateWorkflowStep(idx, { assignedRole: e.target.value })}
-                          className="w-full px-3 py-2 rounded-lg border border-slate-300"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-slate-700 mb-1">وصف الإجراء</label>
-                        <input
-                          value={ws.description || ""}
-                          onChange={(e) => updateWorkflowStep(idx, { description: e.target.value })}
-                          className="w-full px-3 py-2 rounded-lg border border-slate-300"
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                        <div>
-                          <label className="block font-semibold text-slate-700 mb-1">
-                            اسم خطوة التكامل
-                          </label>
-                          <input
-                            value={ws.name}
-                            onChange={(e) => updateWorkflowStep(idx, { name: e.target.value })}
-                            className="w-full px-3 py-2 rounded-lg border border-slate-300"
-                          />
+                  {/* Detailed Read-Only Stage Cards */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {selectedWf.stages.map((st, i) => (
+                      <div
+                        key={st.id}
+                        className="bg-white rounded-xl border border-slate-200 p-5 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-white shrink-0 ${
+                                st.isEnd
+                                  ? "bg-slate-800"
+                                  : st.actorType === "WSO2"
+                                    ? "bg-indigo-600"
+                                    : "bg-[#1B8354]"
+                              }`}
+                            >
+                              {i + 1}
+                            </span>
+                            <div>
+                              <h4 className="font-bold text-slate-900 text-sm">{st.nameAr}</h4>
+                              <div className="flex flex-wrap gap-1.5 mt-1">
+                                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-bold">
+                                  {st.actorType === "WSO2"
+                                    ? "تكامل آلي WSO2"
+                                    : st.actorType === "APPLICANT"
+                                      ? "المستفيد"
+                                      : "موظفو الإدارة"}
+                                </span>
+                                {st.isStart && (
+                                  <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-bold">
+                                    مرحلة بداية
+                                  </span>
+                                )}
+                                {st.isEnd && (
+                                  <span className="px-2 py-0.5 rounded bg-slate-800 text-white text-[10px] font-bold">
+                                    مرحلة نهاية
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
                         </div>
-                        <div>
-                          <label className="block font-semibold text-slate-700 mb-1">
-                            اختيار موصل WSO2 جاهز
-                          </label>
-                          <select
-                            value={ws.connectorId || ""}
-                            onChange={(e) => {
-                              const found = connectors.find((c) => c.id === e.target.value);
-                              if (found) {
-                                updateWorkflowStep(idx, {
-                                  connectorId: found.id,
-                                  connectorName: found.name,
-                                  name: found.name,
-                                  endpointPath: found.endpointPath,
-                                  httpMethod: found.httpMethod,
-                                  requestTemplate: found.requestTemplate,
-                                  responseMapping: found.responseMapping,
-                                });
-                              }
-                            }}
-                            className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"
-                          >
-                            <option value="">-- تكامل مخصص --</option>
-                            {connectors.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.name}
-                              </option>
+
+                        {/* Authorized Groups */}
+                        {st.actors.length > 0 && (
+                          <div className="pt-2 border-t border-slate-100">
+                            <div className="text-[10px] text-slate-400 font-bold mb-1.5">
+                              المجموعات المخوّلة:
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {st.actors.map((a) => (
+                                <span
+                                  key={a.id}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#F0F7F4] text-[#146C43] text-[11px] font-semibold"
+                                >
+                                  <UserCheck className="w-3 h-3" />
+                                  {a.group.nameAr}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Transitions */}
+                        {st.transitions.length > 0 && (
+                          <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                            <div className="text-[10px] text-slate-400 font-bold">
+                              الإجراءات والانتقالات:
+                            </div>
+                            {st.transitions.map((tr) => (
+                              <div
+                                key={tr.id}
+                                className="flex items-center justify-between gap-2 text-[11px] bg-slate-50 px-2.5 py-1.5 rounded-lg"
+                              >
+                                <span
+                                  className={`px-2.5 py-0.5 rounded font-bold ${
+                                    colorCls[tr.actionColor] || colorCls.green
+                                  }`}
+                                >
+                                  {tr.actionNameAr}
+                                </span>
+                                <span className="text-slate-500 flex items-center gap-1 font-semibold">
+                                  <ArrowLeft className="w-3 h-3 text-slate-400" />
+                                  {tr.toStageNameAr || tr.toStageCode}
+                                </span>
+                              </div>
                             ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block font-semibold text-slate-700 mb-1">
-                            WSO2 Endpoint Path
-                          </label>
-                          <input
-                            dir="ltr"
-                            value={ws.endpointPath || ""}
-                            onChange={(e) =>
-                              updateWorkflowStep(idx, { endpointPath: e.target.value })
-                            }
-                            className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-left"
-                          />
-                        </div>
+                          </div>
+                        )}
                       </div>
-
-                      <div>
-                        <label className="block font-semibold text-slate-700 mb-1">
-                          قالب الإرسال إلى WSO2 (JSON Payload Template)
-                        </label>
-                        <textarea
-                          rows={3}
-                          dir="ltr"
-                          value={ws.requestTemplate || "{}"}
-                          onChange={(e) =>
-                            updateWorkflowStep(idx, { requestTemplate: e.target.value })
-                          }
-                          className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-[11px] text-left bg-slate-50"
-                        />
-                      </div>
-                    </div>
-                  )}
+                    ))}
+                  </div>
                 </div>
-              ))}
-            </div>
+              ) : (
+                <div className="bg-white rounded-xl border border-dashed border-slate-300 p-10 text-center text-slate-500">
+                  يرجى اختيار مسار عمل من القائمة أعلاه لمعاينة مراحله الكاملة.
+                </div>
+              )}
 
-            {/* Tab 3 Footer: Prev + Save & Publish */}
-            <div className="pt-5 border-t border-slate-200 flex items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => setActiveTab("form")}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 cursor-pointer"
-              >
-                <ArrowRight className="w-4 h-4" />
-                <span>السابق (مصمم النموذج)</span>
-              </button>
+              {/* Tab 3 Footer: Prev + Save & Publish */}
+              <div className="pt-5 border-t border-slate-200 flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("form")}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                >
+                  <ArrowRight className="w-4 h-4" />
+                  <span>السابق (مصمم النموذج)</span>
+                </button>
 
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => handleSave()}
-                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-xs font-bold shadow-xs transition cursor-pointer"
-              >
-                <Save className="w-4 h-4" />
-                <span>{saving ? "جاري الحفظ..." : "حفظ ونشر الخدمة في بوابة نما"}</span>
-              </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleSave()}
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{saving ? "جاري الحفظ..." : "حفظ ونشر الخدمة في بوابة نما"}</span>
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </section>
 
       {/* Copy Form Modal (Full or Partial) */}
