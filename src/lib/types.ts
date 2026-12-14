@@ -47,7 +47,8 @@ export interface FormField {
   dynamicSourceType?: "LOOKUP" | "WSO2";
   lookupCategory?: string; // e.g. "regions" | "governorates" | "branches" | "activities"
   dependsOnFieldKey?: string; // e.g. "region" -> filters governorates by selected region
-  // For WSO2 dynamic_select or integration_display
+  // For WSO2 dynamic_select or integration_display (read-only)
+  readonlySourceType?: "WSO2" | "SSO";
   integrationEndpoint?: string;
   integrationConnectorId?: string;
   integrationResponsePath?: string; // e.g. "data.crStatus" or "data.items"

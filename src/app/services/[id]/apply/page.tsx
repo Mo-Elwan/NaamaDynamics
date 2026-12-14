@@ -978,12 +978,29 @@ function IntegrationDisplayField({
   session: NafathSession;
   onChange: (val: unknown) => void;
 }) {
+  const isSso = field.readonlySourceType === "SSO";
   const [loading, setLoading] = useState(false);
   const triggerVal = field.integrationTriggerFieldKey
     ? String(formData[field.integrationTriggerFieldKey] || "")
     : "__AUTO__";
 
+  const ssoKey = field.ssoMapping || "fullName";
+  const ssoDisplayValue =
+    ssoKey === "accountType"
+      ? BENEFICIARY_LABELS[session.accountType]
+      : String((session as unknown as Record<string, unknown>)[ssoKey] || "—");
+
+  useEffect(() => {
+    if (isSso) {
+      if (String(value || "") !== ssoDisplayValue) {
+        onChange(ssoDisplayValue);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSso, ssoDisplayValue]);
+
   const fetchIntegration = async () => {
+    if (isSso) return;
     setLoading(true);
     try {
       const res = await fetch("/api/integrations/resolve", {
@@ -1010,10 +1027,30 @@ function IntegrationDisplayField({
   };
 
   useEffect(() => {
+    if (isSso) return;
     if (field.integrationTriggerFieldKey && !triggerVal) return;
     fetchIntegration();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [triggerVal, field.integrationEndpoint, field.integrationResponsePath]);
+  }, [isSso, triggerVal, field.integrationEndpoint, field.integrationResponsePath]);
+
+  if (isSso) {
+    return (
+      <div>
+        <div className="flex items-center justify-between mb-1.5">
+          <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 text-[#1B8354]" />
+            <span>{field.label}</span>
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#E6F4EC] text-[#1B8354] font-bold">
+              نفاذ SSO
+            </span>
+          </label>
+        </div>
+        <div className="w-full px-3 py-2.5 rounded-md bg-[#F7FAF8] border border-emerald-200 text-xs font-bold text-slate-800 min-h-[38px] flex items-center">
+          {ssoDisplayValue}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div>

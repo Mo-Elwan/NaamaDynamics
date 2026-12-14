@@ -1086,7 +1086,7 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                                     قائمة منسدلة متغيرة (Lookup / تكامل)
                                   </option>
                                   <option value="integration_display">
-                                    حقل عرض فقط (نتيجة تكامل WSO2)
+                                    حقل عرض فقط (تكامل WSO2 / نفاذ SSO)
                                   </option>
                                   <option value="checkbox">خيار (نعم/لا)</option>
                                   <option value="file">رفع مرفق</option>
@@ -1272,95 +1272,148 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                               </div>
                             )}
 
-                            {/* Extra Config Bar for INTEGRATION_DISPLAY (Read-only WSO2 result) */}
+                            {/* Extra Config Bar for INTEGRATION_DISPLAY (Read-only: WSO2 or SSO) */}
                             {fld.type === "integration_display" && (
                               <div className="p-3 rounded-lg bg-indigo-50 border border-indigo-200 grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-                                <div className="sm:col-span-4">
+                                <div className="sm:col-span-3">
                                   <label className="block text-[10px] font-bold text-indigo-800 mb-1">
                                     <Plug className="w-3 h-3 inline ml-1" />
-                                    موصل تكامل WSO2
+                                    مصدر حقل العرض فقط
                                   </label>
                                   <select
-                                    value={fld.integrationConnectorId || ""}
+                                    value={fld.readonlySourceType || "WSO2"}
                                     onChange={(e) => {
-                                      const conn = connectors.find((c) => c.id === e.target.value);
+                                      const src = e.target.value as "WSO2" | "SSO";
                                       updateField(stepIdx, secIdx, fldIdx, {
-                                        integrationConnectorId: conn?.id || undefined,
-                                        integrationEndpoint:
-                                          conn?.endpointPath || fld.integrationEndpoint,
-                                        integrationResponsePath:
-                                          conn?.responseMapping?.[0]?.sourcePath ||
-                                          fld.integrationResponsePath ||
-                                          "data.crStatus",
+                                        readonlySourceType: src,
+                                        ...(src === "SSO" && !fld.ssoMapping
+                                          ? { ssoMapping: "fullName" }
+                                          : {}),
                                       });
                                     }}
                                     className="w-full px-2 py-1.5 rounded border border-indigo-300 bg-white font-semibold"
                                   >
-                                    <option value="">-- اختر موصل WSO2 أو اكتب Endpoint --</option>
-                                    {connectors.map((c) => (
-                                      <option key={c.id} value={c.id}>
-                                        {c.name}
-                                      </option>
-                                    ))}
+                                    <option value="WSO2">تكامل خارجي (WSO2)</option>
+                                    <option value="SSO">ربط بالدخول الموحد (SSO / نفاذ)</option>
                                   </select>
                                 </div>
 
-                                <div className="sm:col-span-3">
-                                  <label className="block text-[10px] font-bold text-indigo-800 mb-1">
-                                    Endpoint Path
-                                  </label>
-                                  <input
-                                    dir="ltr"
-                                    value={fld.integrationEndpoint || "/api/mock-wso2/cr-verify"}
-                                    onChange={(e) =>
-                                      updateField(stepIdx, secIdx, fldIdx, {
-                                        integrationEndpoint: e.target.value,
-                                      })
-                                    }
-                                    className="w-full px-2 py-1.5 rounded border border-indigo-300 bg-white font-mono text-[11px]"
-                                  />
-                                </div>
+                                {(fld.readonlySourceType || "WSO2") === "SSO" ? (
+                                  <div className="sm:col-span-9">
+                                    <label className="block text-[10px] font-bold text-indigo-800 mb-1">
+                                      الحقل المسترجع من الدخول الموحد (SSO / نفاذ)
+                                    </label>
+                                    <select
+                                      value={fld.ssoMapping || "fullName"}
+                                      onChange={(e) =>
+                                        updateField(stepIdx, secIdx, fldIdx, {
+                                          ssoMapping: e.target.value,
+                                        })
+                                      }
+                                      className="w-full px-2.5 py-1.5 rounded border border-indigo-300 bg-white font-semibold"
+                                    >
+                                      <option value="fullName">اسم مقدم الطلب (fullName)</option>
+                                      <option value="nationalId">رقم الهوية الوطنية (nationalId)</option>
+                                      <option value="email">البريد الإلكتروني (email)</option>
+                                      <option value="phone">رقم الجوال (phone)</option>
+                                      <option value="orgName">اسم المنشأة / الجهة (orgName)</option>
+                                      <option value="crNumber">الرقم الموحد للسجل التجاري (crNumber)</option>
+                                      <option value="address">العنوان الوطني (address)</option>
+                                      <option value="accountType">فئة الحساب (accountType)</option>
+                                    </select>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div className="sm:col-span-3">
+                                      <label className="block text-[10px] font-bold text-indigo-800 mb-1">
+                                        موصل تكامل WSO2
+                                      </label>
+                                      <select
+                                        value={fld.integrationConnectorId || ""}
+                                        onChange={(e) => {
+                                          const conn = connectors.find(
+                                            (c) => c.id === e.target.value
+                                          );
+                                          updateField(stepIdx, secIdx, fldIdx, {
+                                            integrationConnectorId: conn?.id || undefined,
+                                            integrationEndpoint:
+                                              conn?.endpointPath || fld.integrationEndpoint,
+                                            integrationResponsePath:
+                                              conn?.responseMapping?.[0]?.sourcePath ||
+                                              fld.integrationResponsePath ||
+                                              "data.crStatus",
+                                          });
+                                        }}
+                                        className="w-full px-2 py-1.5 rounded border border-indigo-300 bg-white font-semibold"
+                                      >
+                                        <option value="">-- اختر موصل WSO2 --</option>
+                                        {connectors.map((c) => (
+                                          <option key={c.id} value={c.id}>
+                                            {c.name}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
 
-                                <div className="sm:col-span-3">
-                                  <label className="block text-[10px] font-bold text-indigo-800 mb-1">
-                                    مسار القيمة الراجعة (JSON Path)
-                                  </label>
-                                  <input
-                                    dir="ltr"
-                                    value={fld.integrationResponsePath || "data.crStatus"}
-                                    onChange={(e) =>
-                                      updateField(stepIdx, secIdx, fldIdx, {
-                                        integrationResponsePath: e.target.value,
-                                      })
-                                    }
-                                    placeholder="مثال: data.crStatus"
-                                    className="w-full px-2 py-1.5 rounded border border-indigo-300 bg-white font-mono text-[11px]"
-                                  />
-                                </div>
+                                    <div className="sm:col-span-2">
+                                      <label className="block text-[10px] font-bold text-indigo-800 mb-1">
+                                        Endpoint Path
+                                      </label>
+                                      <input
+                                        dir="ltr"
+                                        value={fld.integrationEndpoint || "/api/mock-wso2/cr-verify"}
+                                        onChange={(e) =>
+                                          updateField(stepIdx, secIdx, fldIdx, {
+                                            integrationEndpoint: e.target.value,
+                                          })
+                                        }
+                                        className="w-full px-2 py-1.5 rounded border border-indigo-300 bg-white font-mono text-[11px]"
+                                      />
+                                    </div>
 
-                                <div className="sm:col-span-2">
-                                  <label className="block text-[10px] font-bold text-indigo-800 mb-1">
-                                    يُحدّث عند تغيير حقل
-                                  </label>
-                                  <select
-                                    value={fld.integrationTriggerFieldKey || ""}
-                                    onChange={(e) =>
-                                      updateField(stepIdx, secIdx, fldIdx, {
-                                        integrationTriggerFieldKey: e.target.value || undefined,
-                                      })
-                                    }
-                                    className="w-full px-2 py-1.5 rounded border border-indigo-300 bg-white"
-                                  >
-                                    <option value="">تلقائي عند الفتح</option>
-                                    {allFieldKeys
-                                      .filter((k) => k.key !== fld.key)
-                                      .map((k) => (
-                                        <option key={k.key} value={k.key}>
-                                          {k.label}
-                                        </option>
-                                      ))}
-                                  </select>
-                                </div>
+                                    <div className="sm:col-span-2">
+                                      <label className="block text-[10px] font-bold text-indigo-800 mb-1">
+                                        مسار القيمة (JSON)
+                                      </label>
+                                      <input
+                                        dir="ltr"
+                                        value={fld.integrationResponsePath || "data.crStatus"}
+                                        onChange={(e) =>
+                                          updateField(stepIdx, secIdx, fldIdx, {
+                                            integrationResponsePath: e.target.value,
+                                          })
+                                        }
+                                        placeholder="data.crStatus"
+                                        className="w-full px-2 py-1.5 rounded border border-indigo-300 bg-white font-mono text-[11px]"
+                                      />
+                                    </div>
+
+                                    <div className="sm:col-span-2">
+                                      <label className="block text-[10px] font-bold text-indigo-800 mb-1">
+                                        يُحدّث عند تغيير حقل
+                                      </label>
+                                      <select
+                                        value={fld.integrationTriggerFieldKey || ""}
+                                        onChange={(e) =>
+                                          updateField(stepIdx, secIdx, fldIdx, {
+                                            integrationTriggerFieldKey:
+                                              e.target.value || undefined,
+                                          })
+                                        }
+                                        className="w-full px-2 py-1.5 rounded border border-indigo-300 bg-white"
+                                      >
+                                        <option value="">تلقائي عند الفتح</option>
+                                        {allFieldKeys
+                                          .filter((k) => k.key !== fld.key)
+                                          .map((k) => (
+                                            <option key={k.key} value={k.key}>
+                                              {k.label}
+                                            </option>
+                                          ))}
+                                      </select>
+                                    </div>
+                                  </>
+                                )}
                               </div>
                             )}
                           </div>
