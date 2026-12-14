@@ -38,9 +38,15 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const code =
+    let code =
       body.code?.trim() ||
       `SRV-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
+
+    // Automatically ensure code uniqueness so admins are never blocked by random code collisions
+    const existing = await prisma.service.findUnique({ where: { code } });
+    if (existing) {
+      code = `${code}-${Math.floor(100 + Math.random() * 899)}`;
+    }
 
     const created = await prisma.service.create({
       data: {
@@ -72,11 +78,26 @@ export async function POST(request: NextRequest) {
     });
 
     return NextResponse.json(serializeService(created), { status: 201 });
-  } catch (error) {
+  } catch (error: unknown) {
     console.error("Create service error:", error);
+    const prismaErr = error as { code?: string; message?: string };
+    if (prismaErr?.code === "P2021") {
+      return NextResponse.json(
+        { error: "قاعدة البيانات غير مهيأة بعد. يرجى تنفيذ الأمر: npx prisma db push" },
+        { status: 500 }
+      );
+    }
+    if (prismaErr?.code === "P2002") {
+      return NextResponse.json(
+        { error: "رمز الخدمة مستخدم مسبقاً، يرجى تغييره برمز آخر." },
+        { status: 400 }
+      );
+    }
     return NextResponse.json(
-      { error: "تعذر إنشاء الخدمة، تأكد من عدم تكرار رمز الخدمة" },
-      { status: 400 }
+      {
+        error: `تعذر إنشاء الخدمة: ${prismaErr?.message?.split("\n").pop() || "خطأ غير متوقع في الخادم"}`,
+      },
+      { status: 500 }
     );
   }
 }

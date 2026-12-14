@@ -87,7 +87,8 @@ const DEFAULT_WORKFLOW: WorkflowStepDef[] = [
 
 export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
   const router = useRouter();
-  const isEdit = Boolean(serviceId);
+  const [activeServiceId, setActiveServiceId] = useState<string | undefined>(serviceId);
+  const isEdit = Boolean(activeServiceId);
 
   const [activeTab, setActiveTab] = useState<"card" | "form" | "workflow">("card");
   const [connectors, setConnectors] = useState<ConnectorOption[]>([]);
@@ -378,11 +379,14 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
         workflowSteps,
       };
 
-      const res = await fetch(isEdit ? `/api/services/${serviceId}` : "/api/services", {
-        method: isEdit ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      const res = await fetch(
+        isEdit ? `/api/services/${activeServiceId}` : "/api/services",
+        {
+          method: isEdit ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      );
 
       if (!res.ok) {
         const err = await res.json();
@@ -391,6 +395,8 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
       }
 
       const saved = (await res.json()) as ParsedService;
+      setActiveServiceId(saved.id);
+      setCode(saved.code);
       setSavedNotice(saved.id);
       if (!isEdit) {
         router.replace(`/admin/services/${saved.id}`);
