@@ -9,6 +9,8 @@ import {
   Trash2,
   ArrowUp,
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   FileText,
   Layers,
   GitBranch,
@@ -17,6 +19,8 @@ import {
   CheckCircle2,
   ExternalLink,
   Copy,
+  Database,
+  Plug,
 } from "lucide-react";
 import type {
   BeneficiaryType,
@@ -28,6 +32,7 @@ import type {
   WorkflowStepDef,
 } from "@/lib/types";
 import { BENEFICIARY_LABELS } from "@/lib/types";
+import { CopyFormModal } from "./CopyFormModal";
 
 interface ConnectorOption {
   id: string;
@@ -37,6 +42,13 @@ interface ConnectorOption {
   requestTemplate: string;
   responseMapping: Array<{ sourcePath: string; targetKey: string; label: string }>;
 }
+
+const LOOKUP_OPTIONS = [
+  { value: "regions", label: "المناطق الإدارية (Regions)" },
+  { value: "governorates", label: "المحافظات (مرتبطة بالمنطقة)" },
+  { value: "branches", label: "فروع ومواقع الوزارة" },
+  { value: "activities", label: "الأنشطة الزراعية والمائية" },
+];
 
 const uid = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -52,20 +64,23 @@ const DEFAULT_FORM_SCHEMA: FormStep[] = [
         fields: [
           {
             id: uid("fld"),
-            key: "subject_title",
-            label: "عنوان / اسم المشروع",
-            type: "text",
+            key: "region",
+            label: "المنطقة",
+            type: "dynamic_select",
+            dynamicSourceType: "LOOKUP",
+            lookupCategory: "regions",
             required: true,
-            placeholder: "أدخل الاسم",
             colSpan: 1,
           },
           {
             id: uid("fld"),
-            key: "region",
-            label: "المنطقة",
-            type: "select",
+            key: "governorate",
+            label: "المحافظة",
+            type: "dynamic_select",
+            dynamicSourceType: "LOOKUP",
+            lookupCategory: "governorates",
+            dependsOnFieldKey: "region",
             required: true,
-            options: ["الرياض", "مكة المكرمة", "الشرقية", "المدينة المنورة", "القصيم"],
             colSpan: 1,
           },
         ],
@@ -92,9 +107,10 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
 
   const [activeTab, setActiveTab] = useState<"card" | "form" | "workflow">("card");
   const [connectors, setConnectors] = useState<ConnectorOption[]>([]);
-  const [loading, setLoading] = useState(isEdit);
+  const [loading, setLoading] = useState(Boolean(serviceId));
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [copyModalOpen, setCopyModalOpen] = useState(false);
 
   // Service Card State
   const [name, setName] = useState("");
@@ -161,7 +177,7 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
     );
   };
 
-  // Collect all dynamic field keys for easy insertion in WSO2 templates
+  // Collect all dynamic field keys for cascading dependencies & WSO2 templates
   const allFieldKeys = formSchema.flatMap((st) =>
     st.sections.flatMap((sec) => sec.fields.map((f) => ({ key: f.key, label: f.label })))
   );
@@ -185,14 +201,23 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
     ]);
   };
 
+  const moveFormStep = (stepIdx: number, dir: -1 | 1) => {
+    const target = stepIdx + dir;
+    if (target < 0 || target >= formSchema.length) return;
+    setFormSchema((prev) => {
+      const copy = [...prev];
+      const [item] = copy.splice(stepIdx, 1);
+      copy.splice(target, 0, item);
+      return copy;
+    });
+  };
+
   const removeFormStep = (stepIdx: number) => {
     setFormSchema((prev) => prev.filter((_, i) => i !== stepIdx));
   };
 
   const updateStepTitle = (stepIdx: number, title: string) => {
-    setFormSchema((prev) =>
-      prev.map((st, i) => (i === stepIdx ? { ...st, title } : st))
-    );
+    setFormSchema((prev) => prev.map((st, i) => (i === stepIdx ? { ...st, title } : st)));
   };
 
   const addSection = (stepIdx: number) => {
@@ -277,6 +302,26 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
     );
   };
 
+  const moveField = (stepIdx: number, secIdx: number, fldIdx: number, dir: -1 | 1) => {
+    setFormSchema((prev) =>
+      prev.map((st, i) => {
+        if (i !== stepIdx) return st;
+        return {
+          ...st,
+          sections: st.sections.map((sec, j) => {
+            if (j !== secIdx) return sec;
+            const target = fldIdx + dir;
+            if (target < 0 || target >= sec.fields.length) return sec;
+            const copy = [...sec.fields];
+            const [item] = copy.splice(fldIdx, 1);
+            copy.splice(target, 0, item);
+            return { ...sec, fields: copy };
+          }),
+        };
+      })
+    );
+  };
+
   const removeField = (stepIdx: number, secIdx: number, fldIdx: number) => {
     setFormSchema((prev) =>
       prev.map((st, i) =>
@@ -290,6 +335,10 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
           : st
       )
     );
+  };
+
+  const handleCopyFormApply = (copiedSteps: FormStep[], mode: "REPLACE" | "APPEND") => {
+    setFormSchema((prev) => (mode === "REPLACE" ? copiedSteps : [...prev, ...copiedSteps]));
   };
 
   // ---- Workflow Builder Helpers ----
@@ -344,7 +393,7 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
     setWorkflowSteps((prev) => prev.filter((_, i) => i !== idx));
   };
 
-  const handleSave = async () => {
+  const handleSave = async (nextTab?: "card" | "form" | "workflow") => {
     if (!name.trim()) {
       alert("يرجى إدخال اسم الخدمة أولاً.");
       setActiveTab("card");
@@ -398,8 +447,14 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
       setActiveServiceId(saved.id);
       setCode(saved.code);
       setSavedNotice(saved.id);
+
       if (!isEdit) {
         router.replace(`/admin/services/${saved.id}`);
+      }
+
+      if (nextTab) {
+        setActiveTab(nextTab);
+        window.scrollTo({ top: 0, behavior: "smooth" });
       }
     } finally {
       setSaving(false);
@@ -435,9 +490,9 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {(savedNotice || serviceId) && (
+            {(savedNotice || activeServiceId) && (
               <Link
-                href={`/services/${savedNotice || serviceId}`}
+                href={`/services/${savedNotice || activeServiceId}`}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -447,7 +502,7 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
             <button
               type="button"
               disabled={saving}
-              onClick={handleSave}
+              onClick={() => handleSave()}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-xs font-bold shadow-xs transition cursor-pointer"
             >
               <Save className="w-4 h-4" />
@@ -497,7 +552,7 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
           <div className="mb-6 p-4 rounded-xl bg-[#F0F7F4] border border-emerald-200 flex flex-wrap items-center justify-between gap-3 text-sm text-[#146C43]">
             <div className="flex items-center gap-2 font-bold">
               <CheckCircle2 className="w-5 h-5 text-[#1B8354]" />
-              <span>تم حفظ ونشر الخدمة بنجاح! أصبحت متاحة الآن فوراً في بوابة نما.</span>
+              <span>تم حفظ التعديلات بنجاح!</span>
             </div>
             <Link
               href={`/services/${savedNotice}`}
@@ -510,150 +565,166 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
 
         {/* TAB 1: SERVICE CARD & TERMS */}
         {activeTab === "card" && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-xs">
-            <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200 p-6 space-y-5">
-              <h2 className="text-base font-bold text-[#1B8354]">البيانات الأساسية لكرت الخدمة</h2>
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-xs">
+              <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+                <h2 className="text-base font-bold text-[#1B8354]">البيانات الأساسية لكرت الخدمة</h2>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="sm:col-span-2">
-                  <label className="block font-semibold text-slate-700 mb-1.5">اسم الخدمة *</label>
-                  <input
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="مثال: إصدار ترخيص منحل تجاري"
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="sm:col-span-2">
+                    <label className="block font-semibold text-slate-700 mb-1.5">اسم الخدمة *</label>
+                    <input
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="مثال: إصدار ترخيص منحل تجاري"
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B8354]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1.5">رمز الخدمة</label>
+                    <input
+                      value={code}
+                      onChange={(e) => setCode(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1.5">وصف الخدمة</label>
+                  <textarea
+                    rows={2}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="وصف مختصر يظهر في كرت الخدمة ودليل الخدمات"
                     className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B8354]"
                   />
                 </div>
+
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1.5">رمز الخدمة</label>
-                  <input
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 font-mono"
+                  <label className="block font-semibold text-slate-700 mb-1.5">
+                    آلية معالجة الطلب بعد تقديمه
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={processingMechanism}
+                    onChange={(e) => setProcessingMechanism(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B8354]"
                   />
                 </div>
-              </div>
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1.5">وصف الخدمة</label>
-                <textarea
-                  rows={2}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="وصف مختصر يظهر في كرت الخدمة ودليل الخدمات"
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B8354]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1.5">
-                  آلية معالجة الطلب بعد تقديمه
-                </label>
-                <textarea
-                  rows={2}
-                  value={processingMechanism}
-                  onChange={(e) => setProcessingMechanism(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B8354]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1.5">المدة الزمنية (SLA)</label>
-                  <input
-                    value={slaDuration}
-                    onChange={(e) => setSlaDuration(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1.5">رسوم الخدمة</label>
-                  <input
-                    value={fees}
-                    onChange={(e) => setFees(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1.5">الوسوم (مفصولة بفاصلة)</label>
-                  <input
-                    value={tagsText}
-                    onChange={(e) => setTagsText(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300"
-                  />
-                </div>
-              </div>
-
-              {/* Terms & Conditions List */}
-              <div className="pt-4 border-t border-slate-100 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-bold text-slate-900 text-sm">
-                    الشروط والأحكام (تظهر للمستفيد بعد دخول نفاذ للموافقة عليها)
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setTerms((prev) => [...prev, ""])}
-                    className="inline-flex items-center gap-1 px-3 py-1 rounded bg-[#F0F7F4] text-[#1B8354] font-bold cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    إضافة شرط
-                  </button>
-                </div>
-                {terms.map((t, i) => (
-                  <div key={i} className="flex items-center gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1.5">المدة الزمنية (SLA)</label>
                     <input
-                      value={t}
-                      onChange={(e) =>
-                        setTerms((prev) => prev.map((x, idx) => (idx === i ? e.target.value : x)))
-                      }
-                      placeholder="اكتب نص الشرط..."
-                      className="flex-1 px-3 py-2 rounded-lg border border-slate-300"
+                      value={slaDuration}
+                      onChange={(e) => setSlaDuration(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300"
                     />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1.5">رسوم الخدمة</label>
+                    <input
+                      value={fees}
+                      onChange={(e) => setFees(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1.5">الوسوم (مفصولة بفاصلة)</label>
+                    <input
+                      value={tagsText}
+                      onChange={(e) => setTagsText(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                    />
+                  </div>
+                </div>
+
+                {/* Terms & Conditions List */}
+                <div className="pt-4 border-t border-slate-100 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-bold text-slate-900 text-sm">
+                      الشروط والأحكام (تظهر للمستفيد بعد دخول نفاذ للموافقة عليها)
+                    </h3>
                     <button
                       type="button"
-                      onClick={() => setTerms((prev) => prev.filter((_, idx) => idx !== i))}
-                      className="p-2 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                      onClick={() => setTerms((prev) => [...prev, ""])}
+                      className="inline-flex items-center gap-1 px-3 py-1 rounded bg-[#F0F7F4] text-[#1B8354] font-bold cursor-pointer"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Plus className="w-3.5 h-3.5" />
+                      إضافة شرط
                     </button>
                   </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Side Card: Beneficiaries & Status */}
-            <div className="lg:col-span-4 space-y-5">
-              <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
-                <h3 className="font-bold text-slate-900 text-sm">الفئات المستفيدة *</h3>
-                <div className="space-y-2.5">
-                  {(["INDIVIDUAL", "BUSINESS", "GOVERNMENT"] as BeneficiaryType[]).map((b) => (
-                    <label
-                      key={b}
-                      className="flex items-center gap-3 p-3 rounded-lg border border-slate-200 hover:border-[#1B8354] cursor-pointer"
-                    >
+                  {terms.map((t, i) => (
+                    <div key={i} className="flex items-center gap-2">
                       <input
-                        type="checkbox"
-                        checked={beneficiaryTypes.includes(b)}
-                        onChange={() => toggleBeneficiary(b)}
-                        className="w-4 h-4 accent-[#1B8354]"
+                        value={t}
+                        onChange={(e) =>
+                          setTerms((prev) => prev.map((x, idx) => (idx === i ? e.target.value : x)))
+                        }
+                        placeholder="اكتب نص الشرط..."
+                        className="flex-1 px-3 py-2 rounded-lg border border-slate-300"
                       />
-                      <span className="font-semibold text-slate-800">{BENEFICIARY_LABELS[b]}</span>
-                    </label>
+                      <button
+                        type="button"
+                        onClick={() => setTerms((prev) => prev.filter((_, idx) => idx !== i))}
+                        className="p-2 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   ))}
                 </div>
               </div>
 
-              <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-3">
-                <h3 className="font-bold text-slate-900 text-sm">حالة النشر</h3>
-                <select
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as "PUBLISHED" | "DRAFT")}
-                  className="w-full px-3 py-2.5 rounded-lg border border-slate-300 font-semibold"
-                >
-                  <option value="PUBLISHED">منشورة (تظهر فوراً في بوابة نما)</option>
-                  <option value="DRAFT">مسودة (مخفية عن المستفيدين)</option>
-                </select>
+              {/* Side Card: Beneficiaries & Status */}
+              <div className="lg:col-span-4 space-y-5">
+                <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+                  <h3 className="font-bold text-slate-900 text-sm">الفئات المستفيدة *</h3>
+                  <div className="space-y-2.5">
+                    {(["INDIVIDUAL", "BUSINESS", "GOVERNMENT"] as BeneficiaryType[]).map((b) => (
+                      <label
+                        key={b}
+                        className="flex items-center gap-3 p-3 rounded-lg border border-slate-200 hover:border-[#1B8354] cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={beneficiaryTypes.includes(b)}
+                          onChange={() => toggleBeneficiary(b)}
+                          className="w-4 h-4 accent-[#1B8354]"
+                        />
+                        <span className="font-semibold text-slate-800">{BENEFICIARY_LABELS[b]}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-3">
+                  <h3 className="font-bold text-slate-900 text-sm">حالة النشر</h3>
+                  <select
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as "PUBLISHED" | "DRAFT")}
+                    className="w-full px-3 py-2.5 rounded-lg border border-slate-300 font-semibold"
+                  >
+                    <option value="PUBLISHED">منشورة (تظهر فوراً في بوابة نما)</option>
+                    <option value="DRAFT">مسودة (مخفية عن المستفيدين)</option>
+                  </select>
+                </div>
               </div>
+            </div>
+
+            {/* Tab 1 Footer: Save & Next */}
+            <div className="pt-5 border-t border-slate-200 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => handleSave("form")}
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-xs font-bold shadow-xs transition cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                <span>{saving ? "جاري الحفظ..." : "حفظ والانتقال للتالي (مصمم النموذج)"}</span>
+                <ArrowLeft className="w-4 h-4" />
+              </button>
             </div>
           </div>
         )}
@@ -667,18 +738,28 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                   تصميم شاشات تقديم الطلب (خطوة واحدة أو Wizard متعدد الخطوات)
                 </h2>
                 <p className="text-slate-600 mt-0.5">
-                  خطوات &quot;اتفاقية الاستخدام&quot; و &quot;البيانات المسترجعة&quot; و &quot;مراجعة
-                  الطلب&quot; تُضاف تلقائياً من المحرك. هنا تصمم خطوات وحقول النموذج نفسه.
+                  يدعم القوائم المترابطة (مثل المنطقة ➔ المحافظة)، التكاملات المباشرة (WSO2)، ترتيب
+                  الحقول، ونسخ نموذج كامل أو جزئي من خدمة أخرى.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={addFormStep}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white font-bold cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                إضافة خطوة Wizard جديدة
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCopyModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white border border-[#1B8354] text-[#1B8354] hover:bg-emerald-50 font-bold cursor-pointer"
+                >
+                  <Copy className="w-4 h-4" />
+                  نسخ نموذج من خدمة أخرى
+                </button>
+                <button
+                  type="button"
+                  onClick={addFormStep}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white font-bold cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  إضافة خطوة Wizard جديدة
+                </button>
+              </div>
             </div>
 
             {formSchema.map((step, stepIdx) => (
@@ -698,7 +779,25 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                       placeholder="اسم الخطوة في الـ Stepper"
                     />
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={stepIdx === 0}
+                      onClick={() => moveFormStep(stepIdx, -1)}
+                      className="p-1.5 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-30 cursor-pointer"
+                      title="تحريك الخطوة لأعلى"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={stepIdx === formSchema.length - 1}
+                      onClick={() => moveFormStep(stepIdx, 1)}
+                      className="p-1.5 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-30 cursor-pointer"
+                      title="تحريك الخطوة لأسفل"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => addSection(stepIdx)}
@@ -767,116 +866,373 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                         </div>
                       </div>
 
-                      {/* Fields Table */}
-                      <div className="space-y-2.5">
+                      {/* Fields List with Reordering & Extended Field Config */}
+                      <div className="space-y-3">
                         {sec.fields.map((fld, fldIdx) => (
                           <div
                             key={fld.id}
-                            className="bg-white border border-slate-200 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center"
+                            className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-3"
                           >
-                            <div className="sm:col-span-3">
-                              <label className="block text-[10px] text-slate-400">اسم الحقل (Label)</label>
-                              <input
-                                value={fld.label}
-                                onChange={(e) =>
-                                  updateField(stepIdx, secIdx, fldIdx, { label: e.target.value })
-                                }
-                                className="w-full px-2.5 py-1.5 rounded border border-slate-300 font-semibold"
-                              />
-                            </div>
-                            <div className="sm:col-span-2">
-                              <label className="block text-[10px] text-slate-400">
-                                المفتاح (Key لـ WSO2)
-                              </label>
-                              <input
-                                dir="ltr"
-                                value={fld.key}
-                                onChange={(e) =>
-                                  updateField(stepIdx, secIdx, fldIdx, {
-                                    key: e.target.value.replace(/\s+/g, "_"),
-                                  })
-                                }
-                                className="w-full px-2.5 py-1.5 rounded border border-slate-300 font-mono text-[11px]"
-                              />
-                            </div>
-                            <div className="sm:col-span-2">
-                              <label className="block text-[10px] text-slate-400">نوع الحقل</label>
-                              <select
-                                value={fld.type}
-                                onChange={(e) =>
-                                  updateField(stepIdx, secIdx, fldIdx, {
-                                    type: e.target.value as FieldType,
-                                  })
-                                }
-                                className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white"
-                              >
-                                <option value="text">نص قصير</option>
-                                <option value="textarea">نص طويل</option>
-                                <option value="number">رقم</option>
-                                <option value="date">تاريخ</option>
-                                <option value="select">قائمة منسدلة</option>
-                                <option value="checkbox">خيار (نعم/لا)</option>
-                                <option value="file">رفع مرفق</option>
-                              </select>
-                            </div>
-                            <div className="sm:col-span-2">
-                              <label className="block text-[10px] text-slate-400">
-                                {fld.type === "select" ? "الخيارات (بفاصلة)" : "العرض (أعمدة)"}
-                              </label>
-                              {fld.type === "select" ? (
+                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+                              {/* Order & Label */}
+                              <div className="sm:col-span-3 flex items-center gap-2">
+                                <div className="flex flex-col gap-0.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={fldIdx === 0}
+                                    onClick={() => moveField(stepIdx, secIdx, fldIdx, -1)}
+                                    className="p-0.5 rounded border border-slate-200 hover:bg-slate-100 disabled:opacity-25 cursor-pointer"
+                                    title="ترتيب لأعلى"
+                                  >
+                                    <ArrowUp className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={fldIdx === sec.fields.length - 1}
+                                    onClick={() => moveField(stepIdx, secIdx, fldIdx, 1)}
+                                    className="p-0.5 rounded border border-slate-200 hover:bg-slate-100 disabled:opacity-25 cursor-pointer"
+                                    title="ترتيب لأسفل"
+                                  >
+                                    <ArrowDown className="w-3 h-3" />
+                                  </button>
+                                </div>
+                                <div className="flex-1">
+                                  <label className="block text-[10px] text-slate-400">
+                                    اسم الحقل #{fldIdx + 1}
+                                  </label>
+                                  <input
+                                    value={fld.label}
+                                    onChange={(e) =>
+                                      updateField(stepIdx, secIdx, fldIdx, { label: e.target.value })
+                                    }
+                                    className="w-full px-2.5 py-1.5 rounded border border-slate-300 font-semibold"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="sm:col-span-2">
+                                <label className="block text-[10px] text-slate-400">
+                                  المفتاح (Key)
+                                </label>
                                 <input
-                                  value={(fld.options || []).join(", ")}
+                                  dir="ltr"
+                                  value={fld.key}
                                   onChange={(e) =>
                                     updateField(stepIdx, secIdx, fldIdx, {
-                                      options: e.target.value
-                                        .split(",")
-                                        .map((x) => x.trim())
-                                        .filter(Boolean),
+                                      key: e.target.value.replace(/\s+/g, "_"),
                                     })
                                   }
-                                  placeholder="خيار 1, خيار 2"
-                                  className="w-full px-2.5 py-1.5 rounded border border-slate-300"
+                                  className="w-full px-2.5 py-1.5 rounded border border-slate-300 font-mono text-[11px]"
                                 />
-                              ) : (
+                              </div>
+
+                              <div className="sm:col-span-3">
+                                <label className="block text-[10px] text-slate-400">نوع الحقل</label>
                                 <select
-                                  value={fld.colSpan || 1}
-                                  onChange={(e) =>
-                                    updateField(stepIdx, secIdx, fldIdx, {
-                                      colSpan: Number(e.target.value) as 1 | 2 | 3,
-                                    })
-                                  }
-                                  className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white"
+                                  value={fld.type}
+                                  onChange={(e) => {
+                                    const nextType = e.target.value as FieldType;
+                                    const defaults: Partial<FormField> = { type: nextType };
+                                    if (nextType === "dynamic_select" && !fld.dynamicSourceType) {
+                                      defaults.dynamicSourceType = "LOOKUP";
+                                      defaults.lookupCategory = "regions";
+                                    }
+                                    if (nextType === "integration_display") {
+                                      defaults.required = false;
+                                      if (!fld.integrationEndpoint) {
+                                        defaults.integrationEndpoint = "/api/mock-wso2/cr-verify";
+                                        defaults.integrationResponsePath = "data.crStatus";
+                                      }
+                                    }
+                                    updateField(stepIdx, secIdx, fldIdx, defaults);
+                                  }}
+                                  className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white font-semibold"
                                 >
-                                  <option value={1}>ثلث الصف (1/3)</option>
-                                  <option value={2}>ثلثان (2/3)</option>
-                                  <option value={3}>عرض كامل (3/3)</option>
+                                  <option value="text">نص قصير</option>
+                                  <option value="textarea">نص طويل</option>
+                                  <option value="number">رقم</option>
+                                  <option value="date">تاريخ فقط</option>
+                                  <option value="time">وقت فقط</option>
+                                  <option value="datetime">تاريخ ووقت</option>
+                                  <option value="select">قائمة منسدلة ثابتة</option>
+                                  <option value="dynamic_select">
+                                    قائمة منسدلة متغيرة (Lookup / تكامل)
+                                  </option>
+                                  <option value="integration_display">
+                                    حقل عرض فقط (نتيجة تكامل WSO2)
+                                  </option>
+                                  <option value="checkbox">خيار (نعم/لا)</option>
+                                  <option value="file">رفع مرفق</option>
                                 </select>
-                              )}
+                              </div>
+
+                              <div className="sm:col-span-2">
+                                <label className="block text-[10px] text-slate-400">
+                                  {fld.type === "select" ? "الخيارات الثابتة (بفاصلة)" : "العرض"}
+                                </label>
+                                {fld.type === "select" ? (
+                                  <input
+                                    value={(fld.options || []).join(", ")}
+                                    onChange={(e) =>
+                                      updateField(stepIdx, secIdx, fldIdx, {
+                                        options: e.target.value
+                                          .split(",")
+                                          .map((x) => x.trim())
+                                          .filter(Boolean),
+                                      })
+                                    }
+                                    placeholder="خيار 1, خيار 2"
+                                    className="w-full px-2.5 py-1.5 rounded border border-slate-300"
+                                  />
+                                ) : (
+                                  <select
+                                    value={fld.colSpan || 1}
+                                    onChange={(e) =>
+                                      updateField(stepIdx, secIdx, fldIdx, {
+                                        colSpan: Number(e.target.value) as 1 | 2 | 3,
+                                      })
+                                    }
+                                    className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white"
+                                  >
+                                    <option value={1}>ثلث الصف (1/3)</option>
+                                    <option value={2}>ثلثان (2/3)</option>
+                                    <option value={3}>عرض كامل (3/3)</option>
+                                  </select>
+                                )}
+                              </div>
+
+                              <div className="sm:col-span-2 pt-3 flex items-center justify-between gap-2">
+                                {fld.type !== "integration_display" ? (
+                                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={fld.required}
+                                      onChange={(e) =>
+                                        updateField(stepIdx, secIdx, fldIdx, {
+                                          required: e.target.checked,
+                                        })
+                                      }
+                                      className="accent-[#1B8354]"
+                                    />
+                                    <span>إلزامي</span>
+                                  </label>
+                                ) : (
+                                  <span className="text-[10px] px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold">
+                                    للعرض فقط
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => removeField(stepIdx, secIdx, fldIdx)}
+                                  className="p-1.5 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                                  title="حذف الحقل"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
                             </div>
-                            <div className="sm:col-span-2 pt-3 flex items-center gap-2">
-                              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={fld.required}
-                                  onChange={(e) =>
-                                    updateField(stepIdx, secIdx, fldIdx, {
-                                      required: e.target.checked,
-                                    })
-                                  }
-                                  className="accent-[#1B8354]"
-                                />
-                                <span>إلزامي</span>
-                              </label>
-                            </div>
-                            <div className="sm:col-span-1 pt-3 flex justify-end">
-                              <button
-                                type="button"
-                                onClick={() => removeField(stepIdx, secIdx, fldIdx)}
-                                className="p-1.5 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
+
+                            {/* Extra Config Bar for DYNAMIC_SELECT */}
+                            {fld.type === "dynamic_select" && (
+                              <div className="p-3 rounded-lg bg-[#F0F7F4] border border-emerald-200 grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                                <div className="sm:col-span-3">
+                                  <label className="block text-[10px] font-bold text-[#146C43] mb-1">
+                                    <Database className="w-3 h-3 inline ml-1" />
+                                    مصدر البيانات المتغيرة
+                                  </label>
+                                  <select
+                                    value={fld.dynamicSourceType || "LOOKUP"}
+                                    onChange={(e) =>
+                                      updateField(stepIdx, secIdx, fldIdx, {
+                                        dynamicSourceType: e.target.value as "LOOKUP" | "WSO2",
+                                        ...(e.target.value === "WSO2" && !fld.integrationEndpoint
+                                          ? {
+                                              integrationEndpoint: "/api/mock-wso2/suppliers",
+                                              integrationResponsePath: "data.items",
+                                            }
+                                          : {}),
+                                      })
+                                    }
+                                    className="w-full px-2 py-1.5 rounded border border-emerald-300 bg-white font-semibold"
+                                  >
+                                    <option value="LOOKUP">جدول Lookups (قاعدة البيانات)</option>
+                                    <option value="WSO2">تكامل خارجي (WSO2 API)</option>
+                                  </select>
+                                </div>
+
+                                {(fld.dynamicSourceType || "LOOKUP") === "LOOKUP" ? (
+                                  <div className="sm:col-span-5">
+                                    <label className="block text-[10px] font-bold text-[#146C43] mb-1">
+                                      جدول الـ Lookup
+                                    </label>
+                                    <select
+                                      value={fld.lookupCategory || "regions"}
+                                      onChange={(e) =>
+                                        updateField(stepIdx, secIdx, fldIdx, {
+                                          lookupCategory: e.target.value,
+                                        })
+                                      }
+                                      className="w-full px-2 py-1.5 rounded border border-emerald-300 bg-white"
+                                    >
+                                      {LOOKUP_OPTIONS.map((opt) => (
+                                        <option key={opt.value} value={opt.value}>
+                                          {opt.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div className="sm:col-span-3">
+                                      <label className="block text-[10px] font-bold text-[#146C43] mb-1">
+                                        WSO2 Endpoint
+                                      </label>
+                                      <input
+                                        dir="ltr"
+                                        value={fld.integrationEndpoint || "/api/mock-wso2/suppliers"}
+                                        onChange={(e) =>
+                                          updateField(stepIdx, secIdx, fldIdx, {
+                                            integrationEndpoint: e.target.value,
+                                          })
+                                        }
+                                        className="w-full px-2 py-1.5 rounded border border-emerald-300 bg-white font-mono text-[11px]"
+                                      />
+                                    </div>
+                                    <div className="sm:col-span-2">
+                                      <label className="block text-[10px] font-bold text-[#146C43] mb-1">
+                                        مسار القائمة (JSON)
+                                      </label>
+                                      <input
+                                        dir="ltr"
+                                        value={fld.integrationResponsePath || "data.items"}
+                                        onChange={(e) =>
+                                          updateField(stepIdx, secIdx, fldIdx, {
+                                            integrationResponsePath: e.target.value,
+                                          })
+                                        }
+                                        className="w-full px-2 py-1.5 rounded border border-emerald-300 bg-white font-mono text-[11px]"
+                                      />
+                                    </div>
+                                  </>
+                                )}
+
+                                <div className="sm:col-span-4">
+                                  <label className="block text-[10px] font-bold text-[#146C43] mb-1">
+                                    معتمد على حقل آخر (تصفية مترابطة - اختياري)
+                                  </label>
+                                  <select
+                                    value={fld.dependsOnFieldKey || ""}
+                                    onChange={(e) =>
+                                      updateField(stepIdx, secIdx, fldIdx, {
+                                        dependsOnFieldKey: e.target.value || undefined,
+                                      })
+                                    }
+                                    className="w-full px-2 py-1.5 rounded border border-emerald-300 bg-white"
+                                  >
+                                    <option value="">-- غير مرتبط بحقل آخر --</option>
+                                    {allFieldKeys
+                                      .filter((k) => k.key !== fld.key)
+                                      .map((k) => (
+                                        <option key={k.key} value={k.key}>
+                                          {k.label} ({k.key})
+                                        </option>
+                                      ))}
+                                  </select>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Extra Config Bar for INTEGRATION_DISPLAY (Read-only WSO2 result) */}
+                            {fld.type === "integration_display" && (
+                              <div className="p-3 rounded-lg bg-indigo-50 border border-indigo-200 grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                                <div className="sm:col-span-4">
+                                  <label className="block text-[10px] font-bold text-indigo-800 mb-1">
+                                    <Plug className="w-3 h-3 inline ml-1" />
+                                    موصل تكامل WSO2
+                                  </label>
+                                  <select
+                                    value={fld.integrationConnectorId || ""}
+                                    onChange={(e) => {
+                                      const conn = connectors.find((c) => c.id === e.target.value);
+                                      updateField(stepIdx, secIdx, fldIdx, {
+                                        integrationConnectorId: conn?.id || undefined,
+                                        integrationEndpoint:
+                                          conn?.endpointPath || fld.integrationEndpoint,
+                                        integrationResponsePath:
+                                          conn?.responseMapping?.[0]?.sourcePath ||
+                                          fld.integrationResponsePath ||
+                                          "data.crStatus",
+                                      });
+                                    }}
+                                    className="w-full px-2 py-1.5 rounded border border-indigo-300 bg-white font-semibold"
+                                  >
+                                    <option value="">-- اختر موصل WSO2 أو اكتب Endpoint --</option>
+                                    {connectors.map((c) => (
+                                      <option key={c.id} value={c.id}>
+                                        {c.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                <div className="sm:col-span-3">
+                                  <label className="block text-[10px] font-bold text-indigo-800 mb-1">
+                                    Endpoint Path
+                                  </label>
+                                  <input
+                                    dir="ltr"
+                                    value={fld.integrationEndpoint || "/api/mock-wso2/cr-verify"}
+                                    onChange={(e) =>
+                                      updateField(stepIdx, secIdx, fldIdx, {
+                                        integrationEndpoint: e.target.value,
+                                      })
+                                    }
+                                    className="w-full px-2 py-1.5 rounded border border-indigo-300 bg-white font-mono text-[11px]"
+                                  />
+                                </div>
+
+                                <div className="sm:col-span-3">
+                                  <label className="block text-[10px] font-bold text-indigo-800 mb-1">
+                                    مسار القيمة الراجعة (JSON Path)
+                                  </label>
+                                  <input
+                                    dir="ltr"
+                                    value={fld.integrationResponsePath || "data.crStatus"}
+                                    onChange={(e) =>
+                                      updateField(stepIdx, secIdx, fldIdx, {
+                                        integrationResponsePath: e.target.value,
+                                      })
+                                    }
+                                    placeholder="مثال: data.crStatus"
+                                    className="w-full px-2 py-1.5 rounded border border-indigo-300 bg-white font-mono text-[11px]"
+                                  />
+                                </div>
+
+                                <div className="sm:col-span-2">
+                                  <label className="block text-[10px] font-bold text-indigo-800 mb-1">
+                                    يُحدّث عند تغيير حقل
+                                  </label>
+                                  <select
+                                    value={fld.integrationTriggerFieldKey || ""}
+                                    onChange={(e) =>
+                                      updateField(stepIdx, secIdx, fldIdx, {
+                                        integrationTriggerFieldKey: e.target.value || undefined,
+                                      })
+                                    }
+                                    className="w-full px-2 py-1.5 rounded border border-indigo-300 bg-white"
+                                  >
+                                    <option value="">تلقائي عند الفتح</option>
+                                    {allFieldKeys
+                                      .filter((k) => k.key !== fld.key)
+                                      .map((k) => (
+                                        <option key={k.key} value={k.key}>
+                                          {k.label}
+                                        </option>
+                                      ))}
+                                  </select>
+                                </div>
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -885,6 +1241,29 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                 </div>
               </div>
             ))}
+
+            {/* Tab 2 Footer: Prev + Save & Next */}
+            <div className="pt-5 border-t border-slate-200 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setActiveTab("card")}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+              >
+                <ArrowRight className="w-4 h-4" />
+                <span>السابق (بطاقة الخدمة)</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => handleSave("workflow")}
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-xs font-bold shadow-xs transition cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                <span>{saving ? "جاري الحفظ..." : "حفظ والانتقال للتالي (مصمم مسار العمل)"}</span>
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -1113,9 +1492,39 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                 </div>
               ))}
             </div>
+
+            {/* Tab 3 Footer: Prev + Save & Publish */}
+            <div className="pt-5 border-t border-slate-200 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setActiveTab("form")}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+              >
+                <ArrowRight className="w-4 h-4" />
+                <span>السابق (مصمم النموذج)</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => handleSave()}
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-xs font-bold shadow-xs transition cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                <span>{saving ? "جاري الحفظ..." : "حفظ ونشر الخدمة في بوابة نما"}</span>
+              </button>
+            </div>
           </div>
         )}
       </section>
+
+      {/* Copy Form Modal (Full or Partial) */}
+      <CopyFormModal
+        open={copyModalOpen}
+        currentServiceId={activeServiceId}
+        onClose={() => setCopyModalOpen(false)}
+        onApply={handleCopyFormApply}
+      />
     </div>
   );
 }

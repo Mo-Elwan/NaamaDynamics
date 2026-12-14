@@ -11,9 +11,13 @@ export type FieldType =
   | "textarea"
   | "number"
   | "date"
+  | "time"
+  | "datetime"
   | "select"
+  | "dynamic_select"
   | "checkbox"
-  | "file";
+  | "file"
+  | "integration_display";
 
 export interface FormField {
   id: string;
@@ -23,8 +27,17 @@ export interface FormField {
   required: boolean;
   placeholder?: string;
   helperText?: string;
-  options?: string[]; // For select fields
+  options?: string[]; // For static select fields
   colSpan?: 1 | 2 | 3;
+  // For dynamic_select (Lookup or WSO2)
+  dynamicSourceType?: "LOOKUP" | "WSO2";
+  lookupCategory?: string; // e.g. "regions" | "governorates" | "branches" | "activities"
+  dependsOnFieldKey?: string; // e.g. "region" -> filters governorates by selected region
+  // For WSO2 dynamic_select or integration_display
+  integrationEndpoint?: string;
+  integrationConnectorId?: string;
+  integrationResponsePath?: string; // e.g. "data.crStatus" or "data.items"
+  integrationTriggerFieldKey?: string; // re-fetch when this field changes
 }
 
 export interface FormSection {

@@ -90,6 +90,33 @@ export async function dispatchMockWso2(
     };
   }
 
+  if (normalized.includes("suppliers") || normalized.includes("list")) {
+    const filter = String(payload.parentValue || "");
+    const allSuppliers = [
+      { code: "SUP-01", label: "الشركة الوطنية للمياه - الرياض", region: "الرياض" },
+      { code: "SUP-02", label: "شركة ينابيع نجد المرخصة", region: "الرياض" },
+      { code: "SUP-03", label: "مؤسسة مصادر الشرقية للمياه", region: "الشرقية" },
+      { code: "SUP-04", label: "شركة تحلية الخليج الصناعية", region: "الشرقية" },
+      { code: "SUP-05", label: "شركة موارد الحجاز للمياه", region: "مكة المكرمة" },
+      { code: "SUP-06", label: "مؤسسة سقيا المدينة المعتمدة", region: "المدينة المنورة" },
+    ];
+    const items = filter
+      ? allSuppliers.filter((s) => s.region === filter || s.label.includes(filter))
+      : allSuppliers;
+    return {
+      ok: true,
+      statusCode: 200,
+      gateway: "WSO2 API Manager 4.3 -> Licensed Suppliers Registry",
+      latencyMs: Date.now() - start,
+      body: {
+        success: true,
+        data: {
+          items: items.length > 0 ? items : allSuppliers,
+        },
+      },
+    };
+  }
+
   // Generic dynamic WSO2 mock response for any custom endpoint defined by Admin
   return {
     ok: true,
