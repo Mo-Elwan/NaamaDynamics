@@ -21,8 +21,16 @@ import {
   UserCheck,
   RefreshCw,
   Loader2,
+  Plus,
+  Trash2,
 } from "lucide-react";
-import type { FormField, NafathSession, ParsedRequest, ParsedService } from "@/lib/types";
+import type {
+  FormField,
+  FormSection,
+  NafathSession,
+  ParsedRequest,
+  ParsedService,
+} from "@/lib/types";
 import { BENEFICIARY_LABELS } from "@/lib/types";
 import { useNafath } from "@/components/NafathContext";
 
@@ -94,8 +102,21 @@ export default function DynamicServiceApplyPage() {
 
     if (activeStep.kind === "FORM" && activeStep.formStep) {
       for (const sec of activeStep.formStep.sections) {
+        if (sec.isRepeatable) {
+          const hasRequired = sec.fields.some((f) => f.required && !f.hidden);
+          const rows = Array.isArray(formData[sec.id])
+            ? (formData[sec.id] as Array<Record<string, unknown>>)
+            : [];
+          if (hasRequired && rows.length === 0) {
+            setErrorMsg(
+              `قسم "${sec.title}" يتطلب إضافة سجل واحد على الأقل في الجدول قبل المتابعة.`
+            );
+            return false;
+          }
+          continue;
+        }
         for (const field of sec.fields) {
-          if (field.required) {
+          if (field.required && !field.hidden) {
             const val = formData[field.key];
             if (
               val === undefined ||
@@ -464,27 +485,47 @@ export default function DynamicServiceApplyPage() {
                 </div>
 
                 <div className="lg:col-span-8 space-y-4">
-                  <h3 className="font-bold text-slate-800 text-sm">{section.title}</h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    {section.fields
-                      .filter((f) => !f.hidden)
-                      .map((field) => {
-                        const ssoVal =
-                          field.ssoMapping && !formData[field.key]
-                            ? (session as unknown as Record<string, unknown>)[field.ssoMapping]
-                            : undefined;
-                        return (
-                          <DynamicFieldInput
-                            key={field.id}
-                            field={field}
-                            value={formData[field.key] ?? ssoVal ?? ""}
-                            formData={formData}
-                            session={session}
-                            onChange={(val) => handleFieldChange(field.key, val)}
-                          />
-                        );
-                      })}
-                  </div>
+                  <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
+                    <span>{section.title}</span>
+                    {section.isRepeatable && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#E6F4EC] text-[#1B8354] text-[10px] font-bold">
+                        إدخال متعدد
+                      </span>
+                    )}
+                  </h3>
+                  {section.isRepeatable ? (
+                    <RepeatableSectionCard
+                      section={section}
+                      rows={
+                        Array.isArray(formData[section.id])
+                          ? (formData[section.id] as Array<Record<string, unknown>>)
+                          : []
+                      }
+                      session={session}
+                      onChangeRows={(nextRows) => handleFieldChange(section.id, nextRows)}
+                    />
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      {section.fields
+                        .filter((f) => !f.hidden)
+                        .map((field) => {
+                          const ssoVal =
+                            field.ssoMapping && !formData[field.key]
+                              ? (session as unknown as Record<string, unknown>)[field.ssoMapping]
+                              : undefined;
+                          return (
+                            <DynamicFieldInput
+                              key={field.id}
+                              field={field}
+                              value={formData[field.key] ?? ssoVal ?? ""}
+                              formData={formData}
+                              session={session}
+                              onChange={(val) => handleFieldChange(field.key, val)}
+                            />
+                          );
+                        })}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
@@ -548,35 +589,110 @@ export default function DynamicServiceApplyPage() {
                   <h2 className="text-base font-bold text-[#1B8354]">{fStep.title}</h2>
                 </div>
                 <div className="lg:col-span-8 space-y-4">
-                  {fStep.sections.map((sec) => (
-                    <div
-                      key={sec.id}
-                      className="bg-white rounded-xl border border-slate-200 p-5 space-y-3"
-                    >
-                      <h3 className="text-xs font-bold text-slate-800 border-b border-slate-100 pb-2">
-                        {sec.title}
-                      </h3>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                        {sec.fields.map((field) => {
-                          const raw = formData[field.key];
-                          const display =
-                            field.type === "checkbox"
-                              ? raw
-                                ? "نعم"
-                                : "لا"
-                              : raw
-                                ? String(raw)
-                                : "—";
-                          return (
-                            <div key={field.id}>
-                              <div className="text-slate-500">{field.label}</div>
-                              <div className="font-semibold text-slate-900 mt-0.5">{display}</div>
-                            </div>
-                          );
-                        })}
+                  {fStep.sections.map((sec) => {
+                    const visibleFields = sec.fields.filter((f) => !f.hidden);
+                    if (sec.isRepeatable) {
+                      const rows = Array.isArray(formData[sec.id])
+                        ? (formData[sec.id] as Array<Record<string, unknown>>)
+                        : [];
+                      return (
+                        <div
+                          key={sec.id}
+                          className="bg-white rounded-xl border border-slate-200 p-5 space-y-3"
+                        >
+                          <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                            <h3 className="text-xs font-bold text-slate-800">{sec.title}</h3>
+                            <span className="text-[11px] font-bold text-[#1B8354]">
+                              ({rows.length} سجلات)
+                            </span>
+                          </div>
+                          <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                            <table className="w-full text-right text-xs">
+                              <thead className="bg-[#F4F6F5] border-b border-slate-200 text-slate-600">
+                                <tr>
+                                  <th className="py-2 px-3 font-bold">#</th>
+                                  {visibleFields.map((field) => (
+                                    <th key={field.id} className="py-2 px-3 font-bold">
+                                      {field.label}
+                                    </th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {rows.length === 0 ? (
+                                  <tr>
+                                    <td
+                                      colSpan={visibleFields.length + 1}
+                                      className="py-4 text-center text-slate-400"
+                                    >
+                                      لم يتم إضافة سجلات
+                                    </td>
+                                  </tr>
+                                ) : (
+                                  rows.map((row, rIdx) => (
+                                    <tr key={rIdx}>
+                                      <td className="py-2 px-3 font-mono text-slate-500">
+                                        {rIdx + 1}
+                                      </td>
+                                      {visibleFields.map((field) => {
+                                        const raw = row[field.key];
+                                        const display =
+                                          field.type === "checkbox"
+                                            ? raw
+                                              ? "نعم"
+                                              : "لا"
+                                            : raw !== undefined && raw !== ""
+                                              ? String(raw)
+                                              : "—";
+                                        return (
+                                          <td
+                                            key={field.id}
+                                            className="py-2 px-3 font-semibold text-slate-900"
+                                          >
+                                            {display}
+                                          </td>
+                                        );
+                                      })}
+                                    </tr>
+                                  ))
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div
+                        key={sec.id}
+                        className="bg-white rounded-xl border border-slate-200 p-5 space-y-3"
+                      >
+                        <h3 className="text-xs font-bold text-slate-800 border-b border-slate-100 pb-2">
+                          {sec.title}
+                        </h3>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                          {visibleFields.map((field) => {
+                            const raw = formData[field.key];
+                            const display =
+                              field.type === "checkbox"
+                                ? raw
+                                  ? "نعم"
+                                  : "لا"
+                                : raw
+                                  ? String(raw)
+                                  : "—";
+                            return (
+                              <div key={field.id}>
+                                <div className="text-slate-500">{field.label}</div>
+                                <div className="font-semibold text-slate-900 mt-0.5">{display}</div>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             ))}
@@ -1085,4 +1201,151 @@ function IntegrationDisplayField({
     </div>
   );
 }
+
+function RepeatableSectionCard({
+  section,
+  rows,
+  session,
+  onChangeRows,
+}: {
+  section: FormSection;
+  rows: Array<Record<string, unknown>>;
+  session: NafathSession;
+  onChangeRows: (nextRows: Array<Record<string, unknown>>) => void;
+}) {
+  const [draft, setDraft] = useState<Record<string, unknown>>({});
+  const [rowError, setRowError] = useState<string | null>(null);
+  const visibleFields = section.fields.filter((f) => !f.hidden);
+
+  const handleAddRow = () => {
+    setRowError(null);
+    for (const f of visibleFields) {
+      if (f.required) {
+        const val = draft[f.key];
+        if (val === undefined || val === null || (typeof val === "string" && val.trim() === "")) {
+          setRowError(`يرجى تعبئة الحقل الإلزامي "${f.label}" قبل الإضافة للجدول.`);
+          return;
+        }
+      }
+    }
+    onChangeRows([...rows, { ...draft }]);
+    setDraft({});
+  };
+
+  const handleRemoveRow = (index: number) => {
+    onChangeRows(rows.filter((_, i) => i !== index));
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Entry Card */}
+      <div className="p-4 rounded-xl bg-[#FAFCFB] border border-slate-200 space-y-4">
+        {rowError && (
+          <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{rowError}</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {visibleFields.map((field) => (
+            <DynamicFieldInput
+              key={field.id}
+              field={field}
+              value={draft[field.key] ?? ""}
+              formData={draft}
+              session={session}
+              onChange={(val) => {
+                setDraft((prev) => ({ ...prev, [field.key]: val }));
+                setRowError(null);
+              }}
+            />
+          ))}
+        </div>
+
+        <div className="flex justify-end pt-1">
+          <button
+            type="button"
+            onClick={handleAddRow}
+            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-md bg-[#1B8354] hover:bg-[#146C43] text-white text-xs font-bold transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{section.addButtonLabel || `إضافة إلى ${section.title}`}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Live Table of Added Rows */}
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div className="px-4 py-2.5 bg-[#F4F6F5] border-b border-slate-200 flex items-center justify-between text-xs">
+          <span className="font-bold text-slate-800">السجلات المضافة ({section.title})</span>
+          <span className="px-2.5 py-0.5 rounded-full bg-[#E6F4EC] text-[#1B8354] font-bold">
+            {rows.length} سجل
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-right text-xs">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+              <tr>
+                <th className="py-2.5 px-3 font-bold">#</th>
+                {visibleFields.map((fld) => (
+                  <th key={fld.id} className="py-2.5 px-3 font-bold">
+                    {fld.label}
+                  </th>
+                ))}
+                <th className="py-2.5 px-3 font-bold text-left">حذف</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={visibleFields.length + 2}
+                    className="py-6 text-center text-slate-400"
+                  >
+                    لم يتم إضافة أي سجل بعد. قم بتعبئة الحقول أعلاه واضغط على زر الإضافة.
+                  </td>
+                </tr>
+              ) : (
+                rows.map((row, idx) => (
+                  <tr key={idx} className="hover:bg-slate-50/70">
+                    <td className="py-2.5 px-3 font-mono font-bold text-slate-500">{idx + 1}</td>
+                    {visibleFields.map((fld) => {
+                      const val = row[fld.key];
+                      const display =
+                        fld.type === "checkbox"
+                          ? val
+                            ? "نعم"
+                            : "لا"
+                          : val !== undefined && val !== ""
+                            ? String(val)
+                            : "—";
+                      return (
+                        <td key={fld.id} className="py-2.5 px-3 font-semibold text-slate-900">
+                          {display}
+                        </td>
+                      );
+                    })}
+                    <td className="py-2.5 px-3 text-left">
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveRow(idx)}
+                        className="p-1 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                        title="حذف السجل"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 

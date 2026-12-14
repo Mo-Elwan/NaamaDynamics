@@ -993,6 +993,45 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                         </div>
                       </div>
 
+                      {/* Repeatable Section Option (Multi-entry with Live Table) */}
+                      <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 rounded-md bg-white border border-slate-200">
+                        <label className="inline-flex items-center gap-2 cursor-pointer font-bold text-slate-800">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(sec.isRepeatable)}
+                            onChange={(e) =>
+                              updateSection(stepIdx, secIdx, {
+                                isRepeatable: e.target.checked,
+                                ...(e.target.checked && !sec.addButtonLabel
+                                  ? { addButtonLabel: `إضافة إلى ${sec.title || "القائمة"}` }
+                                  : {}),
+                              })
+                            }
+                            className="w-4 h-4 accent-[#1B8354] rounded"
+                          />
+                          <span>إدخال متعدد (يسمح للمستفيد بإضافة أكثر من سجل ويظهر جدول بالمضاف)</span>
+                          {sec.isRepeatable && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#E6F4EC] text-[#1B8354] text-[10px] font-bold">
+                              قسم متعدد + جدول
+                            </span>
+                          )}
+                        </label>
+
+                        {sec.isRepeatable && (
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] text-slate-500">نص زر الإضافة:</span>
+                            <input
+                              value={sec.addButtonLabel || ""}
+                              onChange={(e) =>
+                                updateSection(stepIdx, secIdx, { addButtonLabel: e.target.value })
+                              }
+                              placeholder="مثال: إضافة حيوان"
+                              className="px-2.5 py-1 rounded border border-emerald-300 bg-[#F0F7F4] text-xs font-semibold w-48"
+                            />
+                          </div>
+                        )}
+                      </div>
+
                       {/* Fields List with Reordering & Extended Field Config */}
                       <div className="space-y-3">
                         {sec.fields.map((fld, fldIdx) => (

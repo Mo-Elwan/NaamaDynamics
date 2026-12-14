@@ -59,6 +59,8 @@ export interface FormSection {
   id: string;
   title: string;
   description: string;
+  isRepeatable?: boolean;
+  addButtonLabel?: string;
   fields: FormField[];
 }
 
