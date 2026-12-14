@@ -1,0 +1,34 @@
+@import "tailwindcss";
+
+:root {
+  --naama-green: #1B8354;
+  --naama-green-dark: #146C43;
+  --naama-green-soft: #F0F7F4;
+  --naama-green-pill: #E6F4EC;
+  --naama-navy: #182A36;
+  --naama-mint-ribbon: #B9E8CE;
+  --naama-border: #E2E8F0;
+}
+
+body {
+  font-family: var(--font-ibm-arabic), "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+  background-color: #FFFFFF;
+  color: #1F2937;
+  direction: rtl;
+}
+
+/* Crisp custom scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #F4F6F5;
+}
+::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94A3B8;
+}

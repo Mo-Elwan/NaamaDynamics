@@ -1,0 +1,1115 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  Save,
+  Plus,
+  Trash2,
+  ArrowUp,
+  ArrowDown,
+  FileText,
+  Layers,
+  GitBranch,
+  Cpu,
+  UserCheck,
+  CheckCircle2,
+  ExternalLink,
+  Copy,
+} from "lucide-react";
+import type {
+  BeneficiaryType,
+  FieldType,
+  FormField,
+  FormSection,
+  FormStep,
+  ParsedService,
+  WorkflowStepDef,
+} from "@/lib/types";
+import { BENEFICIARY_LABELS } from "@/lib/types";
+
+interface ConnectorOption {
+  id: string;
+  name: string;
+  endpointPath: string;
+  httpMethod: string;
+  requestTemplate: string;
+  responseMapping: Array<{ sourcePath: string; targetKey: string; label: string }>;
+}
+
+const uid = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
+
+const DEFAULT_FORM_SCHEMA: FormStep[] = [
+  {
+    id: uid("step"),
+    title: "بيانات الطلب",
+    sections: [
+      {
+        id: uid("sec"),
+        title: "البيانات الأساسية",
+        description: "أدخل البيانات الأساسية المطلوبة لتنفيذ الخدمة.",
+        fields: [
+          {
+            id: uid("fld"),
+            key: "subject_title",
+            label: "عنوان / اسم المشروع",
+            type: "text",
+            required: true,
+            placeholder: "أدخل الاسم",
+            colSpan: 1,
+          },
+          {
+            id: uid("fld"),
+            key: "region",
+            label: "المنطقة",
+            type: "select",
+            required: true,
+            options: ["الرياض", "مكة المكرمة", "الشرقية", "المدينة المنورة", "القصيم"],
+            colSpan: 1,
+          },
+        ],
+      },
+    ],
+  },
+];
+
+const DEFAULT_WORKFLOW: WorkflowStepDef[] = [
+  {
+    id: uid("wf"),
+    name: "مراجعة وتدقيق الطلب",
+    type: "HUMAN",
+    assignedRole: "مدقق الطلبات",
+    description: "مراجعة بيانات الطلب والمرفقات المدخلة من المستفيد.",
+    allowReturn: true,
+  },
+];
+
+export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
+  const router = useRouter();
+  const isEdit = Boolean(serviceId);
+
+  const [activeTab, setActiveTab] = useState<"card" | "form" | "workflow">("card");
+  const [connectors, setConnectors] = useState<ConnectorOption[]>([]);
+  const [loading, setLoading] = useState(isEdit);
+  const [saving, setSaving] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  // Service Card State
+  const [name, setName] = useState("");
+  const [code, setCode] = useState(`SRV-${Math.floor(1000 + Math.random() * 9000)}`);
+  const [description, setDescription] = useState("");
+  const [overview, setOverview] = useState("");
+  const [processingMechanism, setProcessingMechanism] = useState(
+    "بعد تقديم الطلب عبر منصة نما، يتم مراجعته آلياً وإدارياً وفق مسار العمل المعتمد وإشعار المستفيد."
+  );
+  const [beneficiaryTypes, setBeneficiaryTypes] = useState<BeneficiaryType[]>([
+    "INDIVIDUAL",
+    "BUSINESS",
+  ]);
+  const [tagsText, setTagsText] = useState("خدمات إلكترونية, قطاع الزراعة");
+  const [slaDuration, setSlaDuration] = useState("3-5 أيام");
+  const [fees, setFees] = useState("مجاناً");
+  const [status, setStatus] = useState<"PUBLISHED" | "DRAFT">("PUBLISHED");
+  const [terms, setTerms] = useState<string[]>([
+    "أتعهد بصحة جميع البيانات والمستندات المدخلة في هذا الطلب.",
+    "الالتزام بكافة الأنظمة واللوائح المعمول بها في الوزارة.",
+  ]);
+  const [requiredDocs, setRequiredDocs] = useState<string[]>([
+    "صورة الهوية الوطنية أو السجل التجاري ساري المفعول",
+  ]);
+
+  // Dynamic Form Schema State
+  const [formSchema, setFormSchema] = useState<FormStep[]>(DEFAULT_FORM_SCHEMA);
+
+  // Dynamic Sequential Workflow State
+  const [workflowSteps, setWorkflowSteps] = useState<WorkflowStepDef[]>(DEFAULT_WORKFLOW);
+
+  useEffect(() => {
+    fetch("/api/connectors")
+      .then((r) => r.json())
+      .then((data) => setConnectors(data as ConnectorOption[]))
+      .catch(() => {});
+
+    if (serviceId) {
+      fetch(`/api/services/${serviceId}`)
+        .then((r) => r.json())
+        .then((s: ParsedService) => {
+          setName(s.name);
+          setCode(s.code);
+          setDescription(s.description);
+          setOverview(s.overview);
+          setProcessingMechanism(s.processingMechanism);
+          setBeneficiaryTypes(s.beneficiaryTypes);
+          setTagsText(s.tags.join(", "));
+          setSlaDuration(s.slaDuration);
+          setFees(s.fees);
+          setStatus(s.status);
+          setTerms(s.terms);
+          setRequiredDocs(s.requiredDocs);
+          setFormSchema(s.formSchema.length > 0 ? s.formSchema : DEFAULT_FORM_SCHEMA);
+          setWorkflowSteps(s.workflowSteps.length > 0 ? s.workflowSteps : DEFAULT_WORKFLOW);
+        })
+        .finally(() => setLoading(false));
+    }
+  }, [serviceId]);
+
+  const toggleBeneficiary = (type: BeneficiaryType) => {
+    setBeneficiaryTypes((prev) =>
+      prev.includes(type) ? prev.filter((x) => x !== type) : [...prev, type]
+    );
+  };
+
+  // Collect all dynamic field keys for easy insertion in WSO2 templates
+  const allFieldKeys = formSchema.flatMap((st) =>
+    st.sections.flatMap((sec) => sec.fields.map((f) => ({ key: f.key, label: f.label })))
+  );
+
+  // ---- Form Builder Helpers ----
+  const addFormStep = () => {
+    setFormSchema((prev) => [
+      ...prev,
+      {
+        id: uid("step"),
+        title: `خطوة ${prev.length + 1}`,
+        sections: [
+          {
+            id: uid("sec"),
+            title: "قسم جديد",
+            description: "وصف مختصر لهذا القسم",
+            fields: [],
+          },
+        ],
+      },
+    ]);
+  };
+
+  const removeFormStep = (stepIdx: number) => {
+    setFormSchema((prev) => prev.filter((_, i) => i !== stepIdx));
+  };
+
+  const updateStepTitle = (stepIdx: number, title: string) => {
+    setFormSchema((prev) =>
+      prev.map((st, i) => (i === stepIdx ? { ...st, title } : st))
+    );
+  };
+
+  const addSection = (stepIdx: number) => {
+    const newSec: FormSection = {
+      id: uid("sec"),
+      title: "قسم بيانات جديد",
+      description: "",
+      fields: [],
+    };
+    setFormSchema((prev) =>
+      prev.map((st, i) => (i === stepIdx ? { ...st, sections: [...st.sections, newSec] } : st))
+    );
+  };
+
+  const updateSection = (stepIdx: number, secIdx: number, patch: Partial<FormSection>) => {
+    setFormSchema((prev) =>
+      prev.map((st, i) =>
+        i === stepIdx
+          ? {
+              ...st,
+              sections: st.sections.map((sec, j) => (j === secIdx ? { ...sec, ...patch } : sec)),
+            }
+          : st
+      )
+    );
+  };
+
+  const removeSection = (stepIdx: number, secIdx: number) => {
+    setFormSchema((prev) =>
+      prev.map((st, i) =>
+        i === stepIdx ? { ...st, sections: st.sections.filter((_, j) => j !== secIdx) } : st
+      )
+    );
+  };
+
+  const addField = (stepIdx: number, secIdx: number) => {
+    const newField: FormField = {
+      id: uid("fld"),
+      key: `field_${Math.floor(100 + Math.random() * 899)}`,
+      label: "حقل جديد",
+      type: "text",
+      required: true,
+      placeholder: "",
+      colSpan: 1,
+    };
+    setFormSchema((prev) =>
+      prev.map((st, i) =>
+        i === stepIdx
+          ? {
+              ...st,
+              sections: st.sections.map((sec, j) =>
+                j === secIdx ? { ...sec, fields: [...sec.fields, newField] } : sec
+              ),
+            }
+          : st
+      )
+    );
+  };
+
+  const updateField = (
+    stepIdx: number,
+    secIdx: number,
+    fldIdx: number,
+    patch: Partial<FormField>
+  ) => {
+    setFormSchema((prev) =>
+      prev.map((st, i) =>
+        i === stepIdx
+          ? {
+              ...st,
+              sections: st.sections.map((sec, j) =>
+                j === secIdx
+                  ? {
+                      ...sec,
+                      fields: sec.fields.map((f, k) => (k === fldIdx ? { ...f, ...patch } : f)),
+                    }
+                  : sec
+              ),
+            }
+          : st
+      )
+    );
+  };
+
+  const removeField = (stepIdx: number, secIdx: number, fldIdx: number) => {
+    setFormSchema((prev) =>
+      prev.map((st, i) =>
+        i === stepIdx
+          ? {
+              ...st,
+              sections: st.sections.map((sec, j) =>
+                j === secIdx ? { ...sec, fields: sec.fields.filter((_, k) => k !== fldIdx) } : sec
+              ),
+            }
+          : st
+      )
+    );
+  };
+
+  // ---- Workflow Builder Helpers ----
+  const addHumanStep = () => {
+    setWorkflowSteps((prev) => [
+      ...prev,
+      {
+        id: uid("wf"),
+        name: `خطوة مراجعة ${prev.length + 1}`,
+        type: "HUMAN",
+        assignedRole: "مدير الإدارة المختصة",
+        description: "مراجعة الطلب واتخاذ قرار (موافقة / رفض / إرجاع للتعديل).",
+        allowReturn: true,
+      },
+    ]);
+  };
+
+  const addWso2Step = () => {
+    const first = connectors[0];
+    setWorkflowSteps((prev) => [
+      ...prev,
+      {
+        id: uid("wf"),
+        name: first ? first.name : "تكامل خارجي عبر WSO2",
+        type: "WSO2",
+        connectorId: first?.id,
+        connectorName: first?.name,
+        endpointPath: first?.endpointPath || "/api/mock-wso2/cr-verify",
+        httpMethod: first?.httpMethod || "POST",
+        requestTemplate:
+          first?.requestTemplate ||
+          '{\n  "nationalId": "{{applicant.nationalId}}",\n  "requestNumber": "{{request.requestNumber}}"\n}',
+        responseMapping: first?.responseMapping || [],
+      },
+    ]);
+  };
+
+  const moveWorkflowStep = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= workflowSteps.length) return;
+    const copy = [...workflowSteps];
+    const [item] = copy.splice(idx, 1);
+    copy.splice(target, 0, item);
+    setWorkflowSteps(copy);
+  };
+
+  const updateWorkflowStep = (idx: number, patch: Partial<WorkflowStepDef>) => {
+    setWorkflowSteps((prev) => prev.map((w, i) => (i === idx ? { ...w, ...patch } : w)));
+  };
+
+  const removeWorkflowStep = (idx: number) => {
+    setWorkflowSteps((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleSave = async () => {
+    if (!name.trim()) {
+      alert("يرجى إدخال اسم الخدمة أولاً.");
+      setActiveTab("card");
+      return;
+    }
+    if (beneficiaryTypes.length === 0) {
+      alert("يرجى اختيار فئة مستفيد واحدة على الأقل.");
+      setActiveTab("card");
+      return;
+    }
+
+    setSaving(true);
+    setSavedNotice(null);
+    try {
+      const payload = {
+        name: name.trim(),
+        code: code.trim(),
+        description: description.trim() || name.trim(),
+        overview: overview.trim() || description.trim() || name.trim(),
+        processingMechanism,
+        beneficiaryTypes,
+        tags: tagsText
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean),
+        slaDuration,
+        fees,
+        status,
+        terms: terms.filter((t) => t.trim()),
+        requiredDocs: requiredDocs.filter((d) => d.trim()),
+        formSchema,
+        workflowSteps,
+      };
+
+      const res = await fetch(isEdit ? `/api/services/${serviceId}` : "/api/services", {
+        method: isEdit ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.error || "تعذر حفظ الخدمة");
+        return;
+      }
+
+      const saved = (await res.json()) as ParsedService;
+      setSavedNotice(saved.id);
+      if (!isEdit) {
+        router.replace(`/admin/services/${saved.id}`);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="max-w-[1360px] mx-auto px-6 py-16">
+        <div className="h-64 bg-slate-100 rounded-xl animate-pulse" />
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      {/* Sticky Editor Top Bar */}
+      <section className="bg-[#182A36] text-white border-b border-slate-700">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="text-xs text-slate-300 flex items-center gap-1.5 mb-1">
+              <Link href="/admin" className="hover:text-white">
+                استوديو الأدمن
+              </Link>
+              <span>›</span>
+              <span className="text-emerald-300">
+                {isEdit ? "تعديل تصميم الخدمة" : "إنشاء خدمة ديناميكية جديدة"}
+              </span>
+            </div>
+            <h1 className="text-xl font-extrabold">
+              {name.trim() || "خدمة إلكترونية ديناميكية جديدة"}
+            </h1>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {(savedNotice || serviceId) && (
+              <Link
+                href={`/services/${savedNotice || serviceId}`}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                معاينة في بوابة نما
+              </Link>
+            )}
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleSave}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-xs font-bold shadow-xs transition cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              {saving ? "جاري الحفظ..." : "حفظ ونشر الخدمة"}
+            </button>
+          </div>
+        </div>
+
+        {/* Builder Tabs */}
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 flex items-center gap-2 overflow-x-auto">
+          {[
+            { key: "card", label: "1. بطاقة الخدمة والشروط", icon: FileText },
+            {
+              key: "form",
+              label: `2. مصمم النموذج والـ Wizard (${formSchema.length} خطوات)`,
+              icon: Layers,
+            },
+            {
+              key: "workflow",
+              label: `3. مصمم مسار العمل وتكامل WSO2 (${workflowSteps.length} مراحل)`,
+              icon: GitBranch,
+            },
+          ].map((t) => {
+            const Icon = t.icon;
+            const active = activeTab === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setActiveTab(t.key as typeof activeTab)}
+                className={`px-4 py-3 text-xs font-bold flex items-center gap-2 border-b-2 whitespace-nowrap transition cursor-pointer ${
+                  active
+                    ? "border-[#4ADE80] text-white bg-white/5"
+                    : "border-transparent text-slate-300 hover:text-white"
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="max-w-[1360px] mx-auto px-4 sm:px-6 py-8">
+        {savedNotice && (
+          <div className="mb-6 p-4 rounded-xl bg-[#F0F7F4] border border-emerald-200 flex flex-wrap items-center justify-between gap-3 text-sm text-[#146C43]">
+            <div className="flex items-center gap-2 font-bold">
+              <CheckCircle2 className="w-5 h-5 text-[#1B8354]" />
+              <span>تم حفظ ونشر الخدمة بنجاح! أصبحت متاحة الآن فوراً في بوابة نما.</span>
+            </div>
+            <Link
+              href={`/services/${savedNotice}`}
+              className="px-4 py-1.5 rounded-md bg-[#1B8354] text-white text-xs font-bold"
+            >
+              فتح بطاقة الخدمة الآن ←
+            </Link>
+          </div>
+        )}
+
+        {/* TAB 1: SERVICE CARD & TERMS */}
+        {activeTab === "card" && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-xs">
+            <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+              <h2 className="text-base font-bold text-[#1B8354]">البيانات الأساسية لكرت الخدمة</h2>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-700 mb-1.5">اسم الخدمة *</label>
+                  <input
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="مثال: إصدار ترخيص منحل تجاري"
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B8354]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1.5">رمز الخدمة</label>
+                  <input
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">وصف الخدمة</label>
+                <textarea
+                  rows={2}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="وصف مختصر يظهر في كرت الخدمة ودليل الخدمات"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B8354]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">
+                  آلية معالجة الطلب بعد تقديمه
+                </label>
+                <textarea
+                  rows={2}
+                  value={processingMechanism}
+                  onChange={(e) => setProcessingMechanism(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1B8354]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1.5">المدة الزمنية (SLA)</label>
+                  <input
+                    value={slaDuration}
+                    onChange={(e) => setSlaDuration(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1.5">رسوم الخدمة</label>
+                  <input
+                    value={fees}
+                    onChange={(e) => setFees(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1.5">الوسوم (مفصولة بفاصلة)</label>
+                  <input
+                    value={tagsText}
+                    onChange={(e) => setTagsText(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                  />
+                </div>
+              </div>
+
+              {/* Terms & Conditions List */}
+              <div className="pt-4 border-t border-slate-100 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold text-slate-900 text-sm">
+                    الشروط والأحكام (تظهر للمستفيد بعد دخول نفاذ للموافقة عليها)
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setTerms((prev) => [...prev, ""])}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded bg-[#F0F7F4] text-[#1B8354] font-bold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    إضافة شرط
+                  </button>
+                </div>
+                {terms.map((t, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <input
+                      value={t}
+                      onChange={(e) =>
+                        setTerms((prev) => prev.map((x, idx) => (idx === i ? e.target.value : x)))
+                      }
+                      placeholder="اكتب نص الشرط..."
+                      className="flex-1 px-3 py-2 rounded-lg border border-slate-300"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setTerms((prev) => prev.filter((_, idx) => idx !== i))}
+                      className="p-2 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Side Card: Beneficiaries & Status */}
+            <div className="lg:col-span-4 space-y-5">
+              <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+                <h3 className="font-bold text-slate-900 text-sm">الفئات المستفيدة *</h3>
+                <div className="space-y-2.5">
+                  {(["INDIVIDUAL", "BUSINESS", "GOVERNMENT"] as BeneficiaryType[]).map((b) => (
+                    <label
+                      key={b}
+                      className="flex items-center gap-3 p-3 rounded-lg border border-slate-200 hover:border-[#1B8354] cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={beneficiaryTypes.includes(b)}
+                        onChange={() => toggleBeneficiary(b)}
+                        className="w-4 h-4 accent-[#1B8354]"
+                      />
+                      <span className="font-semibold text-slate-800">{BENEFICIARY_LABELS[b]}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-3">
+                <h3 className="font-bold text-slate-900 text-sm">حالة النشر</h3>
+                <select
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as "PUBLISHED" | "DRAFT")}
+                  className="w-full px-3 py-2.5 rounded-lg border border-slate-300 font-semibold"
+                >
+                  <option value="PUBLISHED">منشورة (تظهر فوراً في بوابة نما)</option>
+                  <option value="DRAFT">مسودة (مخفية عن المستفيدين)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: DYNAMIC FORM & WIZARD BUILDER */}
+        {activeTab === "form" && (
+          <div className="space-y-6 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F0F7F4] p-4 rounded-xl border border-emerald-100">
+              <div>
+                <h2 className="font-bold text-slate-900 text-sm">
+                  تصميم شاشات تقديم الطلب (خطوة واحدة أو Wizard متعدد الخطوات)
+                </h2>
+                <p className="text-slate-600 mt-0.5">
+                  خطوات &quot;اتفاقية الاستخدام&quot; و &quot;البيانات المسترجعة&quot; و &quot;مراجعة
+                  الطلب&quot; تُضاف تلقائياً من المحرك. هنا تصمم خطوات وحقول النموذج نفسه.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={addFormStep}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white font-bold cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                إضافة خطوة Wizard جديدة
+              </button>
+            </div>
+
+            {formSchema.map((step, stepIdx) => (
+              <div
+                key={step.id}
+                className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs"
+              >
+                <div className="bg-slate-50 px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 flex-1 min-w-[240px]">
+                    <span className="w-7 h-7 rounded-full bg-[#1B8354] text-white flex items-center justify-center font-bold">
+                      {stepIdx + 1}
+                    </span>
+                    <input
+                      value={step.title}
+                      onChange={(e) => updateStepTitle(stepIdx, e.target.value)}
+                      className="font-bold text-sm text-slate-900 bg-white border border-slate-300 rounded-md px-3 py-1.5 flex-1 max-w-md"
+                      placeholder="اسم الخطوة في الـ Stepper"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => addSection(stepIdx)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-white border border-slate-300 hover:border-[#1B8354] font-semibold cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[#1B8354]" />
+                      إضافة قسم
+                    </button>
+                    {formSchema.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeFormStep(stepIdx)}
+                        className="p-1.5 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="p-5 space-y-5">
+                  {step.sections.map((sec, secIdx) => (
+                    <div
+                      key={sec.id}
+                      className="border border-slate-200 rounded-lg p-4 space-y-4 bg-[#FAFCFB]"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                        <div className="sm:col-span-4">
+                          <label className="block text-[11px] text-slate-500 mb-1">عنوان القسم</label>
+                          <input
+                            value={sec.title}
+                            onChange={(e) => updateSection(stepIdx, secIdx, { title: e.target.value })}
+                            className="w-full px-3 py-1.5 rounded border border-slate-300 bg-white font-bold"
+                          />
+                        </div>
+                        <div className="sm:col-span-6">
+                          <label className="block text-[11px] text-slate-500 mb-1">
+                            وصف القسم (يظهر يمين الشاشة بهوية نما)
+                          </label>
+                          <input
+                            value={sec.description}
+                            onChange={(e) =>
+                              updateSection(stepIdx, secIdx, { description: e.target.value })
+                            }
+                            className="w-full px-3 py-1.5 rounded border border-slate-300 bg-white"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 flex justify-end gap-1.5 pt-4">
+                          <button
+                            type="button"
+                            onClick={() => addField(stepIdx, secIdx)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-[#1B8354] text-white font-bold cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            حقل
+                          </button>
+                          {step.sections.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeSection(stepIdx, secIdx)}
+                              className="p-1.5 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Fields Table */}
+                      <div className="space-y-2.5">
+                        {sec.fields.map((fld, fldIdx) => (
+                          <div
+                            key={fld.id}
+                            className="bg-white border border-slate-200 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center"
+                          >
+                            <div className="sm:col-span-3">
+                              <label className="block text-[10px] text-slate-400">اسم الحقل (Label)</label>
+                              <input
+                                value={fld.label}
+                                onChange={(e) =>
+                                  updateField(stepIdx, secIdx, fldIdx, { label: e.target.value })
+                                }
+                                className="w-full px-2.5 py-1.5 rounded border border-slate-300 font-semibold"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="block text-[10px] text-slate-400">
+                                المفتاح (Key لـ WSO2)
+                              </label>
+                              <input
+                                dir="ltr"
+                                value={fld.key}
+                                onChange={(e) =>
+                                  updateField(stepIdx, secIdx, fldIdx, {
+                                    key: e.target.value.replace(/\s+/g, "_"),
+                                  })
+                                }
+                                className="w-full px-2.5 py-1.5 rounded border border-slate-300 font-mono text-[11px]"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="block text-[10px] text-slate-400">نوع الحقل</label>
+                              <select
+                                value={fld.type}
+                                onChange={(e) =>
+                                  updateField(stepIdx, secIdx, fldIdx, {
+                                    type: e.target.value as FieldType,
+                                  })
+                                }
+                                className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white"
+                              >
+                                <option value="text">نص قصير</option>
+                                <option value="textarea">نص طويل</option>
+                                <option value="number">رقم</option>
+                                <option value="date">تاريخ</option>
+                                <option value="select">قائمة منسدلة</option>
+                                <option value="checkbox">خيار (نعم/لا)</option>
+                                <option value="file">رفع مرفق</option>
+                              </select>
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="block text-[10px] text-slate-400">
+                                {fld.type === "select" ? "الخيارات (بفاصلة)" : "العرض (أعمدة)"}
+                              </label>
+                              {fld.type === "select" ? (
+                                <input
+                                  value={(fld.options || []).join(", ")}
+                                  onChange={(e) =>
+                                    updateField(stepIdx, secIdx, fldIdx, {
+                                      options: e.target.value
+                                        .split(",")
+                                        .map((x) => x.trim())
+                                        .filter(Boolean),
+                                    })
+                                  }
+                                  placeholder="خيار 1, خيار 2"
+                                  className="w-full px-2.5 py-1.5 rounded border border-slate-300"
+                                />
+                              ) : (
+                                <select
+                                  value={fld.colSpan || 1}
+                                  onChange={(e) =>
+                                    updateField(stepIdx, secIdx, fldIdx, {
+                                      colSpan: Number(e.target.value) as 1 | 2 | 3,
+                                    })
+                                  }
+                                  className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white"
+                                >
+                                  <option value={1}>ثلث الصف (1/3)</option>
+                                  <option value={2}>ثلثان (2/3)</option>
+                                  <option value={3}>عرض كامل (3/3)</option>
+                                </select>
+                              )}
+                            </div>
+                            <div className="sm:col-span-2 pt-3 flex items-center gap-2">
+                              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={fld.required}
+                                  onChange={(e) =>
+                                    updateField(stepIdx, secIdx, fldIdx, {
+                                      required: e.target.checked,
+                                    })
+                                  }
+                                  className="accent-[#1B8354]"
+                                />
+                                <span>إلزامي</span>
+                              </label>
+                            </div>
+                            <div className="sm:col-span-1 pt-3 flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => removeField(stepIdx, secIdx, fldIdx)}
+                                className="p-1.5 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* TAB 3: DYNAMIC SEQUENTIAL WORKFLOW & WSO2 BUILDER */}
+        {activeTab === "workflow" && (
+          <div className="space-y-6 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F0F7F4] p-4 rounded-xl border border-emerald-100">
+              <div>
+                <h2 className="font-bold text-slate-900 text-sm">
+                  مصمم مسار العمل المتسلسل (Workflow Designer)
+                </h2>
+                <p className="text-slate-600 mt-0.5">
+                  أضف أو احذف أو أعد ترتيب خطوات المعالجة (خطوات موظفين + خطوات تكامل WSO2 تلقائية)
+                  بدون أي تدخل برمجي.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={addHumanStep}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white font-bold cursor-pointer"
+                >
+                  <UserCheck className="w-4 h-4" />
+                  + خطوة مراجعة موظف
+                </button>
+                <button
+                  type="button"
+                  onClick={addWso2Step}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer"
+                >
+                  <Cpu className="w-4 h-4" />
+                  + خطوة تكامل WSO2
+                </button>
+              </div>
+            </div>
+
+            {/* Available Dynamic Variables Reference */}
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
+              <div className="font-bold text-slate-700">
+                المتغيرات الديناميكية المتاحة للاستخدام داخل قوالب WSO2 (انقر للنسخ):
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  "{{applicant.nationalId}}",
+                  "{{applicant.fullName}}",
+                  "{{applicant.crNumber}}",
+                  "{{applicant.orgName}}",
+                  "{{request.requestNumber}}",
+                  ...allFieldKeys.map((f) => `{{form.${f.key}}}`),
+                ].map((token) => (
+                  <button
+                    key={token}
+                    type="button"
+                    onClick={() => navigator.clipboard?.writeText(token)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-slate-300 hover:border-[#1B8354] font-mono text-[11px] text-slate-700 cursor-pointer"
+                  >
+                    <Copy className="w-3 h-3 text-slate-400" />
+                    {token}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Sequential Steps List */}
+            <div className="space-y-4">
+              {workflowSteps.map((ws, idx) => (
+                <div
+                  key={ws.id}
+                  className={`rounded-xl border-2 p-5 bg-white space-y-4 ${
+                    ws.type === "WSO2" ? "border-indigo-200" : "border-emerald-200"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-white ${
+                          ws.type === "WSO2" ? "bg-indigo-600" : "bg-[#1B8354]"
+                        }`}
+                      >
+                        {idx + 1}
+                      </span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] ${
+                          ws.type === "WSO2"
+                            ? "bg-indigo-50 text-indigo-700"
+                            : "bg-[#E6F4EC] text-[#1B8354]"
+                        }`}
+                      >
+                        {ws.type === "WSO2" ? "تكامل آلي عبر WSO2" : "خطوة مراجعة بشرية"}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => moveWorkflowStep(idx, -1)}
+                        className="p-1.5 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-30 cursor-pointer"
+                        title="تحريك لأعلى"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === workflowSteps.length - 1}
+                        onClick={() => moveWorkflowStep(idx, 1)}
+                        className="p-1.5 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-30 cursor-pointer"
+                        title="تحريك لأسفل"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeWorkflowStep(idx)}
+                        className="p-1.5 rounded text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        title="حذف الخطوة"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {ws.type === "HUMAN" ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">اسم الخطوة</label>
+                        <input
+                          value={ws.name}
+                          onChange={(e) => updateWorkflowStep(idx, { name: e.target.value })}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">
+                          الدور / الإدارة المسؤولة
+                        </label>
+                        <input
+                          value={ws.assignedRole || ""}
+                          onChange={(e) => updateWorkflowStep(idx, { assignedRole: e.target.value })}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">وصف الإجراء</label>
+                        <input
+                          value={ws.description || ""}
+                          onChange={(e) => updateWorkflowStep(idx, { description: e.target.value })}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">
+                            اسم خطوة التكامل
+                          </label>
+                          <input
+                            value={ws.name}
+                            onChange={(e) => updateWorkflowStep(idx, { name: e.target.value })}
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">
+                            اختيار موصل WSO2 جاهز
+                          </label>
+                          <select
+                            value={ws.connectorId || ""}
+                            onChange={(e) => {
+                              const found = connectors.find((c) => c.id === e.target.value);
+                              if (found) {
+                                updateWorkflowStep(idx, {
+                                  connectorId: found.id,
+                                  connectorName: found.name,
+                                  name: found.name,
+                                  endpointPath: found.endpointPath,
+                                  httpMethod: found.httpMethod,
+                                  requestTemplate: found.requestTemplate,
+                                  responseMapping: found.responseMapping,
+                                });
+                              }
+                            }}
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"
+                          >
+                            <option value="">-- تكامل مخصص --</option>
+                            {connectors.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">
+                            WSO2 Endpoint Path
+                          </label>
+                          <input
+                            dir="ltr"
+                            value={ws.endpointPath || ""}
+                            onChange={(e) =>
+                              updateWorkflowStep(idx, { endpointPath: e.target.value })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-left"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">
+                          قالب الإرسال إلى WSO2 (JSON Payload Template)
+                        </label>
+                        <textarea
+                          rows={3}
+                          dir="ltr"
+                          value={ws.requestTemplate || "{}"}
+                          onChange={(e) =>
+                            updateWorkflowStep(idx, { requestTemplate: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-[11px] text-left bg-slate-50"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

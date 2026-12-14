@@ -1,0 +1,786 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import {
+  Check,
+  CheckCircle2,
+  Sprout,
+  FileText,
+  Upload,
+  ArrowLeft,
+  ArrowRight,
+  ShieldCheck,
+  AlertCircle,
+  Send,
+  X,
+  Eye,
+  GitBranch,
+  Cpu,
+  UserCheck,
+} from "lucide-react";
+import type { FormField, ParsedRequest, ParsedService } from "@/lib/types";
+import { BENEFICIARY_LABELS } from "@/lib/types";
+import { useNafath } from "@/components/NafathContext";
+
+export default function DynamicServiceApplyPage() {
+  const params = useParams<{ id: string }>();
+  const { session, openNafathModal } = useNafath();
+
+  const [service, setService] = useState<ParsedService | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [currentStepIdx, setCurrentStepIdx] = useState(0);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [formData, setFormData] = useState<Record<string, unknown>>({});
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submittedRequest, setSubmittedRequest] = useState<ParsedRequest | null>(null);
+
+  useEffect(() => {
+    async function load() {
+      try {
+        const res = await fetch(`/api/services/${params.id}`);
+        if (res.ok) {
+          setService((await res.json()) as ParsedService);
+        }
+      } finally {
+        setLoading(false);
+      }
+    }
+    load();
+  }, [params.id]);
+
+  // Build full Naama Wizard Steps:
+  // 0: اتفاقية الاستخدام
+  // 1: البيانات المسترجعة (من نفاذ)
+  // 2..N: Dynamic Form Steps defined by Admin
+  // Last: مراجعة الطلب
+  const wizardSteps = useMemo(() => {
+    if (!service) return [];
+    return [
+      { id: "terms", title: "اتفاقية الاستخدام", kind: "TERMS" as const },
+      { id: "retrieved", title: "البيانات المسترجعة", kind: "RETRIEVED" as const },
+      ...service.formSchema.map((fs, i) => ({
+        id: fs.id || `form-${i}`,
+        title: fs.title,
+        kind: "FORM" as const,
+        formStep: fs,
+      })),
+      { id: "review", title: "مراجعة الطلب", kind: "REVIEW" as const },
+    ];
+  }, [service]);
+
+  const activeStep = wizardSteps[currentStepIdx];
+
+  const handleFieldChange = (key: string, value: unknown) => {
+    setFormData((prev) => ({ ...prev, [key]: value }));
+    setErrorMsg(null);
+  };
+
+  const validateCurrentStep = (): boolean => {
+    setErrorMsg(null);
+    if (!activeStep) return true;
+
+    if (activeStep.kind === "TERMS") {
+      if (!termsAccepted) {
+        setErrorMsg("يرجى الموافقة على الشروط والأحكام المذكورة أعلاه للمتابعة.");
+        return false;
+      }
+      return true;
+    }
+
+    if (activeStep.kind === "FORM" && activeStep.formStep) {
+      for (const sec of activeStep.formStep.sections) {
+        for (const field of sec.fields) {
+          if (field.required) {
+            const val = formData[field.key];
+            if (
+              val === undefined ||
+              val === null ||
+              (typeof val === "string" && val.trim() === "")
+            ) {
+              setErrorMsg(`الحقل "${field.label}" إلزامي، يرجى تعبئته قبل الانتقال للخطوة التالية.`);
+              return false;
+            }
+          }
+        }
+      }
+    }
+    return true;
+  };
+
+  const handleNext = () => {
+    if (!validateCurrentStep()) return;
+    if (currentStepIdx < wizardSteps.length - 1) {
+      setCurrentStepIdx((i) => i + 1);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  const handlePrev = () => {
+    setErrorMsg(null);
+    if (currentStepIdx > 0) {
+      setCurrentStepIdx((i) => i - 1);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  const handleSubmit = async () => {
+    if (!service || !session) return;
+    setSubmitting(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          serviceId: service.id,
+          applicant: session,
+          formData,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        setErrorMsg(err.error || "تعذر إرسال الطلب");
+        return;
+      }
+      const created = (await res.json()) as ParsedRequest;
+      setSubmittedRequest(created);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="max-w-[1360px] mx-auto px-6 py-16">
+        <div className="h-64 bg-slate-100 rounded-xl animate-pulse" />
+      </div>
+    );
+  }
+
+  if (!service) {
+    return (
+      <div className="max-w-[1360px] mx-auto px-6 py-20 text-center">
+        <p className="text-slate-600">الخدمة غير موجودة.</p>
+      </div>
+    );
+  }
+
+  // Require Nafath session before showing wizard
+  if (!session || !service.beneficiaryTypes.includes(session.accountType)) {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-16 text-center space-y-5">
+        <div className="w-16 h-16 mx-auto rounded-2xl bg-[#F0F7F4] text-[#1B8354] flex items-center justify-center">
+          <ShieldCheck className="w-9 h-9" />
+        </div>
+        <h1 className="text-2xl font-bold text-slate-900">تسجيل الدخول عبر نفاذ مطلوب</h1>
+        <p className="text-sm text-slate-600 leading-relaxed">
+          لتقديم طلب على خدمة <span className="font-bold text-slate-800">{service.name}</span>،
+          يرجى تسجيل الدخول عبر النفاذ الوطني الموحد بصفة مستفيد مؤهلة (
+          {service.beneficiaryTypes.map((b) => BENEFICIARY_LABELS[b]).join(" / ")}).
+        </p>
+        <div className="flex items-center justify-center gap-3 pt-2">
+          <button
+            onClick={() => openNafathModal({ allowedTypes: service.beneficiaryTypes })}
+            className="px-6 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-sm font-bold transition cursor-pointer"
+          >
+            الدخول عبر نفاذ الآن
+          </button>
+          <Link
+            href={`/services/${service.id}`}
+            className="px-5 py-2.5 rounded-lg border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50"
+          >
+            العودة لبطاقة الخدمة
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  // Success Confirmation Screen
+  if (submittedRequest) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 py-14">
+        <div className="bg-white rounded-2xl border border-emerald-200 shadow-sm p-8 text-center space-y-5">
+          <div className="w-16 h-16 mx-auto rounded-full bg-[#E6F4EC] text-[#1B8354] flex items-center justify-center">
+            <CheckCircle2 className="w-10 h-10" />
+          </div>
+          <h1 className="text-2xl font-extrabold text-slate-900">تم إرسال الطلب بنجاح!</h1>
+          <p className="text-sm text-slate-600">
+            تم إدراج طلبك في محرك سير العمل (Workflow Engine) وتحديث حالته تلقائياً.
+          </p>
+
+          <div className="bg-[#F0F7F4] rounded-xl p-5 grid grid-cols-2 gap-4 text-right text-sm border border-emerald-100">
+            <div>
+              <div className="text-xs text-slate-500">رقم الطلب</div>
+              <div className="font-extrabold text-lg text-[#1B8354]">
+                #{submittedRequest.requestNumber}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">حالة الطلب الحالية</div>
+              <div className="font-bold text-slate-800">
+                {submittedRequest.status === "COMPLETED"
+                  ? "الطلب مكتمل"
+                  : submittedRequest.status === "INTEGRATION_FAILED"
+                    ? "فشل خطوة التكامل (WSO2)"
+                    : "قيد المعالجة"}
+              </div>
+            </div>
+            <div className="col-span-2">
+              <div className="text-xs text-slate-500">الخدمة</div>
+              <div className="font-semibold text-slate-800">{submittedRequest.serviceName}</div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <Link
+              href={`/requests/${submittedRequest.id}`}
+              className="px-6 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-sm font-bold transition"
+            >
+              متابعة تفاصيل الطلب والمسار
+            </Link>
+            <Link
+              href="/employee"
+              className="px-5 py-2.5 rounded-lg bg-[#182A36] hover:bg-slate-800 text-white text-sm font-semibold transition"
+            >
+              معالجة الطلب من بوابة الموظف
+            </Link>
+            <Link
+              href="/my-requests"
+              className="px-5 py-2.5 rounded-lg border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50"
+            >
+              الذهاب إلى طلباتي
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      {/* Iconic Dark Naama Wizard Header (#182A36) matching screenshots 3, 4, 5 */}
+      <section className="bg-[#182A36] text-white relative">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 pt-0 pb-8">
+          <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
+            {/* Right side: Hanging Mint Sprout Ribbon + Breadcrumb + Title */}
+            <div className="flex items-start gap-5">
+              <div className="hidden sm:flex w-14 h-24 bg-[#B9E8CE] rounded-b-3xl items-center justify-center text-[#146C43] shrink-0 shadow-sm">
+                <Sprout className="w-7 h-7" />
+              </div>
+              <div className="pt-6 space-y-2.5">
+                <div className="text-xs text-slate-300 flex flex-wrap items-center gap-1.5">
+                  <Link href="/" className="hover:text-white">
+                    الرئيسية
+                  </Link>
+                  <span>›</span>
+                  <Link href="/" className="hover:text-white">
+                    دليل الخدمات الإلكترونية
+                  </Link>
+                  <span>›</span>
+                  <span className="text-slate-400">{service.name}</span>
+                </div>
+                <h1 className="text-2xl sm:text-3xl font-extrabold leading-snug max-w-2xl">
+                  {service.name}
+                </h1>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {service.tags.map((tag, idx) => (
+                    <span
+                      key={idx}
+                      className="px-3 py-0.5 rounded-full bg-white text-slate-800 text-[11px] font-semibold"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Left side: View Service Card button */}
+            <div className="pt-6 flex items-center gap-3 shrink-0">
+              <Link
+                href={`/services/${service.id}`}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-white text-slate-800 hover:bg-slate-100 text-xs font-bold transition"
+              >
+                <FileText className="w-4 h-4 text-[#1B8354]" />
+                <span>عرض بطاقة الخدمة</span>
+              </Link>
+            </div>
+          </div>
+
+          {/* Horizontal Numbered Stepper (Exact Naama style) */}
+          <div className="mt-10 relative">
+            <div className="flex items-start justify-between relative">
+              {/* Background connector line */}
+              <div className="absolute top-4 right-6 left-6 h-[2px] bg-slate-600/70" />
+
+              {wizardSteps.map((step, idx) => {
+                const isCompleted = idx < currentStepIdx;
+                const isActive = idx === currentStepIdx;
+                return (
+                  <div
+                    key={step.id}
+                    className="relative z-10 flex flex-col items-center flex-1 text-center"
+                  >
+                    <div
+                      className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold transition ${
+                        isCompleted
+                          ? "bg-[#1B8354] text-white"
+                          : isActive
+                            ? "bg-[#182A36] border-2 border-[#1B8354] text-[#4ADE80]"
+                            : "bg-[#182A36] border border-slate-500 text-slate-400"
+                      }`}
+                    >
+                      {isCompleted ? <Check className="w-4 h-4" /> : idx + 1}
+                    </div>
+                    <span
+                      className={`mt-2.5 text-xs font-semibold px-1 ${
+                        isActive
+                          ? "text-white font-bold"
+                          : isCompleted
+                            ? "text-emerald-300"
+                            : "text-slate-400"
+                      }`}
+                    >
+                      {step.title}
+                    </span>
+
+                    {/* White upward triangle pointer on active step */}
+                    {isActive && (
+                      <div className="w-0 h-0 border-l-[10px] border-l-transparent border-r-[10px] border-r-transparent border-b-[10px] border-b-white absolute -bottom-8" />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Main Wizard Content Area */}
+      <section className="max-w-[1360px] mx-auto px-4 sm:px-6 py-10">
+        {errorMsg && (
+          <div className="mb-6 p-4 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-center gap-2.5">
+            <AlertCircle className="w-5 h-5 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {/* STEP 1: TERMS & CONDITIONS (matching image_3.png) */}
+        {activeStep?.kind === "TERMS" && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div className="lg:col-span-4 space-y-2">
+              <h2 className="text-lg font-bold text-[#1B8354]">اتفاقية الاستخدام</h2>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                توضح الاتفاقية الشروط والأحكام والمتطلبات الأساسية التي تخص الخدمة، والتقديم على
+                الخدمة والحصول عليها يتطلب الالتزام بهذه الاتفاقية.
+              </p>
+            </div>
+            <div className="lg:col-span-8">
+              <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+                <div className="p-6 space-y-4">
+                  <h3 className="font-bold text-slate-900 text-sm">الشروط العامة</h3>
+                  <ul className="space-y-3 text-sm text-slate-700">
+                    {service.terms.map((t, i) => (
+                      <li key={i} className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-[#1B8354] mt-1 shrink-0" />
+                        <span className="leading-relaxed">{t}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <label className="flex items-center gap-3 px-6 py-4 bg-[#F7FAF8] border-t border-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={termsAccepted}
+                    onChange={(e) => {
+                      setTermsAccepted(e.target.checked);
+                      setErrorMsg(null);
+                    }}
+                    className="w-4 h-4 accent-[#1B8354] rounded"
+                  />
+                  <span className="text-sm font-semibold text-slate-800">
+                    يرجى الموافقة على الشروط المذكورة أعلاه <span className="text-rose-500">*</span>
+                  </span>
+                </label>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 2: RETRIEVED DATA FROM NAFATH (matching image_4.png) */}
+        {activeStep?.kind === "RETRIEVED" && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div className="lg:col-span-4 space-y-2">
+              <h2 className="text-lg font-bold text-[#1B8354]">البيانات المسترجعة</h2>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                هي البيانات الأساسية التي تتعلق بمقدم الطلب المسترجعة تلقائياً من خلال النفاذ الوطني
+                الموحد (نفاذ) والأنظمة المرتبطة.
+              </p>
+            </div>
+            <div className="lg:col-span-8 space-y-4">
+              <h3 className="font-bold text-slate-800 text-sm">بيانات مقدم الطلب</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <ReadOnlyField label="فئة الحساب" value={BENEFICIARY_LABELS[session.accountType]} />
+                <ReadOnlyField label="رقم الهوية الوطنية" value={session.nationalId} />
+                <ReadOnlyField label="الاسم الكامل / المفوض" value={session.fullName} />
+                {session.crNumber && (
+                  <ReadOnlyField label="الرقم الموحد للسجل التجاري" value={session.crNumber} />
+                )}
+                {session.orgName && (
+                  <ReadOnlyField label="اسم المنشأة / الجهة" value={session.orgName} />
+                )}
+                <ReadOnlyField label="البريد الإلكتروني" value={session.email} />
+                <ReadOnlyField label="رقم التواصل" value={session.phone} />
+                <div className="sm:col-span-2">
+                  <ReadOnlyField label="العنوان الوطني" value={session.address} />
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* STEPS 3..N: DYNAMIC ADMIN-CONFIGURED FORM SECTIONS (matching image_5.png) */}
+        {activeStep?.kind === "FORM" && activeStep.formStep && (
+          <div className="space-y-10">
+            {activeStep.formStep.sections.map((section, secIdx) => (
+              <div
+                key={section.id}
+                className={`grid grid-cols-1 lg:grid-cols-12 gap-8 items-start ${
+                  secIdx > 0 ? "pt-8 border-t border-slate-200" : ""
+                }`}
+              >
+                <div className="lg:col-span-4 space-y-2">
+                  <h2 className="text-lg font-bold text-[#1B8354]">{section.title}</h2>
+                  {section.description && (
+                    <p className="text-xs text-slate-600 leading-relaxed">{section.description}</p>
+                  )}
+                </div>
+
+                <div className="lg:col-span-8 space-y-4">
+                  <h3 className="font-bold text-slate-800 text-sm">{section.title}</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    {section.fields.map((field) => (
+                      <DynamicFieldInput
+                        key={field.id}
+                        field={field}
+                        value={formData[field.key]}
+                        onChange={(val) => handleFieldChange(field.key, val)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* FINAL STEP: AUTO-GENERATED REVIEW SCREEN */}
+        {activeStep?.kind === "REVIEW" && (
+          <div className="space-y-8">
+            <div className="p-4 rounded-xl bg-[#F0F7F4] border border-emerald-200 flex items-center gap-3 text-sm text-slate-800">
+              <CheckCircle2 className="w-5 h-5 text-[#1B8354] shrink-0" />
+              <span>
+                يرجى مراجعة كافة البيانات المدخلة أدناه قبل الضغط على زر <strong>إرسال الطلب</strong>
+                . بمجرد الإرسال سيتم إدراج الطلب تلقائياً في محرك سير العمل.
+              </span>
+            </div>
+
+            {/* Applicant Summary */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pb-6 border-b border-slate-200">
+              <div className="lg:col-span-4">
+                <h2 className="text-base font-bold text-[#1B8354]">بيانات مقدم الطلب</h2>
+                <p className="text-xs text-slate-500 mt-1">البيانات الموثقة عبر نفاذ</p>
+              </div>
+              <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-3 gap-4 bg-slate-50 p-5 rounded-xl border border-slate-200 text-xs">
+                <div>
+                  <div className="text-slate-500">الاسم</div>
+                  <div className="font-bold text-slate-900 mt-0.5">{session.fullName}</div>
+                </div>
+                <div>
+                  <div className="text-slate-500">رقم الهوية</div>
+                  <div className="font-bold text-slate-900 mt-0.5">{session.nationalId}</div>
+                </div>
+                <div>
+                  <div className="text-slate-500">فئة الحساب</div>
+                  <div className="font-bold text-slate-900 mt-0.5">
+                    {BENEFICIARY_LABELS[session.accountType]}
+                  </div>
+                </div>
+                {session.orgName && (
+                  <div>
+                    <div className="text-slate-500">المنشأة</div>
+                    <div className="font-bold text-slate-900 mt-0.5">{session.orgName}</div>
+                  </div>
+                )}
+                {session.crNumber && (
+                  <div>
+                    <div className="text-slate-500">السجل التجاري</div>
+                    <div className="font-bold text-slate-900 mt-0.5">{session.crNumber}</div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Dynamic Form Answers Review */}
+            {service.formSchema.map((fStep) => (
+              <div
+                key={fStep.id}
+                className="grid grid-cols-1 lg:grid-cols-12 gap-6 pb-6 border-b border-slate-200"
+              >
+                <div className="lg:col-span-4">
+                  <h2 className="text-base font-bold text-[#1B8354]">{fStep.title}</h2>
+                </div>
+                <div className="lg:col-span-8 space-y-4">
+                  {fStep.sections.map((sec) => (
+                    <div
+                      key={sec.id}
+                      className="bg-white rounded-xl border border-slate-200 p-5 space-y-3"
+                    >
+                      <h3 className="text-xs font-bold text-slate-800 border-b border-slate-100 pb-2">
+                        {sec.title}
+                      </h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                        {sec.fields.map((field) => {
+                          const raw = formData[field.key];
+                          const display =
+                            field.type === "checkbox"
+                              ? raw
+                                ? "نعم"
+                                : "لا"
+                              : raw
+                                ? String(raw)
+                                : "—";
+                          return (
+                            <div key={field.id}>
+                              <div className="text-slate-500">{field.label}</div>
+                              <div className="font-semibold text-slate-900 mt-0.5">{display}</div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+
+            {/* Workflow Preview */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-4">
+                <h2 className="text-base font-bold text-[#1B8354] flex items-center gap-1.5">
+                  <GitBranch className="w-4 h-4" />
+                  مسار معالجة الطلب
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  المراحل التي سيمر بها الطلب بعد الإرسال
+                </p>
+              </div>
+              <div className="lg:col-span-8 flex flex-wrap items-center gap-2">
+                {service.workflowSteps.map((ws, i) => (
+                  <div
+                    key={ws.id}
+                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border ${
+                      ws.type === "WSO2"
+                        ? "bg-indigo-50 border-indigo-200 text-indigo-800"
+                        : "bg-[#F0F7F4] border-emerald-200 text-[#1B8354]"
+                    }`}
+                  >
+                    <span>{i + 1}.</span>
+                    {ws.type === "WSO2" ? (
+                      <Cpu className="w-3.5 h-3.5" />
+                    ) : (
+                      <UserCheck className="w-3.5 h-3.5" />
+                    )}
+                    <span>{ws.name}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Bottom Wizard Navigation Bar (matching image_4.png & image_5.png) */}
+        <div className="mt-12 pt-6 border-t border-slate-200 flex items-center justify-between gap-4">
+          <button
+            type="button"
+            disabled={currentStepIdx === 0}
+            onClick={handlePrev}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+          >
+            <ArrowRight className="w-4 h-4" />
+            <span>السابق</span>
+          </button>
+
+          <div className="text-xs font-semibold text-slate-500">
+            {currentStepIdx + 1} / {wizardSteps.length}
+          </div>
+
+          {currentStepIdx < wizardSteps.length - 1 ? (
+            <button
+              type="button"
+              onClick={handleNext}
+              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-md bg-[#1B8354] hover:bg-[#146C43] text-white text-sm font-bold transition cursor-pointer"
+            >
+              <span>التالي</span>
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleSubmit}
+              className="inline-flex items-center gap-2 px-7 py-2.5 rounded-md bg-[#1B8354] hover:bg-[#146C43] text-white text-sm font-bold shadow-sm disabled:opacity-60 transition cursor-pointer"
+            >
+              <Send className="w-4 h-4" />
+              <span>{submitting ? "جاري الإرسال والتنفيذ..." : "إرسال الطلب"}</span>
+            </button>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function ReadOnlyField({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <label className="block text-xs font-medium text-slate-600 mb-1.5">{label}</label>
+      <input
+        type="text"
+        readOnly
+        value={value}
+        className="w-full px-3 py-2.5 rounded-md bg-[#F7F8FA] border border-slate-200 text-xs font-semibold text-slate-700"
+      />
+    </div>
+  );
+}
+
+function DynamicFieldInput({
+  field,
+  value,
+  onChange,
+}: {
+  field: FormField;
+  value: unknown;
+  onChange: (val: unknown) => void;
+}) {
+  const colClass =
+    field.colSpan === 3
+      ? "sm:col-span-3"
+      : field.colSpan === 2
+        ? "sm:col-span-2"
+        : "sm:col-span-1";
+
+  if (field.type === "checkbox") {
+    return (
+      <div className={`${colClass} pt-2`}>
+        <label className="inline-flex items-center gap-2.5 cursor-pointer text-xs font-semibold text-slate-800">
+          <input
+            type="checkbox"
+            checked={Boolean(value)}
+            onChange={(e) => onChange(e.target.checked)}
+            className="w-4 h-4 accent-[#1B8354] rounded"
+          />
+          <span>
+            {field.label} {field.required && <span className="text-rose-500">*</span>}
+          </span>
+        </label>
+      </div>
+    );
+  }
+
+  if (field.type === "file") {
+    const fileName = typeof value === "string" ? value : "";
+    return (
+      <div className={`${colClass} p-4 rounded-lg border border-slate-200 bg-white space-y-2.5`}>
+        <label className="block text-xs font-bold text-slate-800">
+          {field.required && <span className="text-rose-500 ml-1">*</span>}
+          {field.label}
+        </label>
+        {field.helperText && <p className="text-[11px] text-slate-500">{field.helperText}</p>}
+
+        {fileName ? (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between px-3 py-2 rounded-md bg-slate-50 border border-slate-200 text-xs">
+              <div className="flex items-center gap-2 font-medium text-slate-700">
+                <CheckCircle2 className="w-4 h-4 text-[#1B8354]" />
+                <span>{fileName}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onChange("")}
+                className="text-slate-400 hover:text-rose-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1 px-3 py-1 rounded bg-[#1B8354] text-white text-[11px] font-semibold">
+                <Eye className="w-3 h-3" />
+                تم الإرفاق
+              </span>
+            </div>
+          </div>
+        ) : (
+          <label className="flex items-center justify-center gap-2 px-4 py-4 rounded-md border border-dashed border-slate-300 hover:border-[#1B8354] bg-slate-50/70 cursor-pointer text-xs text-slate-600 transition">
+            <Upload className="w-4 h-4 text-[#1B8354]" />
+            <span>اضغط لاختيار ملف (PDF / صورة)</span>
+            <input
+              type="file"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) onChange(f.name);
+              }}
+            />
+          </label>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className={colClass}>
+      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+        {field.required && <span className="text-rose-500 ml-1">*</span>}
+        {field.label}
+      </label>
+
+      {field.type === "select" ? (
+        <select
+          value={String(value || "")}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-full px-3 py-2.5 rounded-md border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#1B8354] focus:ring-2 focus:ring-[#1B8354]/15"
+        >
+          <option value="">اختر...</option>
+          {(field.options || []).map((opt, idx) => (
+            <option key={idx} value={opt}>
+              {opt}
+            </option>
+          ))}
+        </select>
+      ) : field.type === "textarea" ? (
+        <textarea
+          rows={3}
+          value={String(value || "")}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={field.placeholder || ""}
+          className="w-full px-3 py-2.5 rounded-md border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#1B8354] focus:ring-2 focus:ring-[#1B8354]/15"
+        />
+      ) : (
+        <input
+          type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
+          value={String(value || "")}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={field.placeholder || ""}
+          className="w-full px-3 py-2.5 rounded-md border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#1B8354] focus:ring-2 focus:ring-[#1B8354]/15"
+        />
+      )}
+    </div>
+  );
+}

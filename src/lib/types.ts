@@ -1,0 +1,185 @@
+export type BeneficiaryType = "INDIVIDUAL" | "BUSINESS" | "GOVERNMENT";
+
+export const BENEFICIARY_LABELS: Record<BeneficiaryType, string> = {
+  INDIVIDUAL: "أفراد",
+  BUSINESS: "قطاع أعمال",
+  GOVERNMENT: "جهات حكومية",
+};
+
+export type FieldType =
+  | "text"
+  | "textarea"
+  | "number"
+  | "date"
+  | "select"
+  | "checkbox"
+  | "file";
+
+export interface FormField {
+  id: string;
+  key: string; // Used in WSO2 mapping e.g. {{form.factory_name}}
+  label: string;
+  type: FieldType;
+  required: boolean;
+  placeholder?: string;
+  helperText?: string;
+  options?: string[]; // For select fields
+  colSpan?: 1 | 2 | 3;
+}
+
+export interface FormSection {
+  id: string;
+  title: string;
+  description: string;
+  fields: FormField[];
+}
+
+export interface FormStep {
+  id: string;
+  title: string;
+  sections: FormSection[];
+}
+
+export type WorkflowStepType = "HUMAN" | "WSO2";
+
+export interface WorkflowStepDef {
+  id: string;
+  name: string;
+  type: WorkflowStepType;
+  // For HUMAN step
+  assignedRole?: string;
+  description?: string;
+  allowReturn?: boolean;
+  // For WSO2 step
+  connectorId?: string;
+  connectorName?: string;
+  endpointPath?: string;
+  httpMethod?: string;
+  requestTemplate?: string;
+  responseMapping?: Array<{
+    sourcePath: string;
+    targetKey: string;
+    label: string;
+  }>;
+}
+
+export interface Wso2ResponseMap {
+  sourcePath: string;
+  targetKey: string;
+  label: string;
+}
+
+export interface NafathSession {
+  nationalId: string;
+  fullName: string;
+  accountType: BeneficiaryType;
+  email: string;
+  phone: string;
+  orgName?: string;
+  crNumber?: string;
+  address: string;
+  authenticatedAt: string;
+}
+
+export interface ParsedService {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  overview: string;
+  processingMechanism: string;
+  beneficiaryTypes: BeneficiaryType[];
+  tags: string[];
+  slaDuration: string;
+  responseTime: string;
+  fees: string;
+  launchDate: string;
+  requiredDocs: string[];
+  terms: string[];
+  formSchema: FormStep[];
+  workflowSteps: WorkflowStepDef[];
+  status: "DRAFT" | "PUBLISHED";
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  _count?: { requests: number };
+}
+
+export interface ParsedRequest {
+  id: string;
+  requestNumber: string;
+  serviceId: string;
+  serviceName: string;
+  serviceVersion: number;
+  applicantName: string;
+  applicantNationalId: string;
+  applicantType: BeneficiaryType;
+  applicantEmail: string;
+  applicantPhone: string;
+  applicantOrgName: string | null;
+  applicantCrNumber: string | null;
+  applicantAddress: string | null;
+  termsAcceptedAt: string;
+  formData: Record<string, unknown>;
+  formSchemaSnapshot: FormStep[];
+  workflowSnapshot: WorkflowStepDef[];
+  integrationOutputs: Record<string, { label: string; value: unknown; stepName: string }>;
+  currentStepIndex: number;
+  status:
+    | "IN_PROGRESS"
+    | "RETURNED_FOR_EDIT"
+    | "INTEGRATION_FAILED"
+    | "COMPLETED"
+    | "REJECTED";
+  returnReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+  logs?: Array<{
+    id: string;
+    stepIndex: number;
+    stepName: string;
+    stepType: string;
+    actorName: string;
+    actorRole: string;
+    action: string;
+    comment: string | null;
+    payloadSnapshot: string | null;
+    createdAt: string;
+  }>;
+}
+
+export const REQUEST_STATUS_META: Record<
+  ParsedRequest["status"],
+  { label: string; bg: string; text: string; dot: string }
+> = {
+  IN_PROGRESS: {
+    label: "قيد المعالجة",
+    bg: "bg-sky-50 border border-sky-200",
+    text: "text-sky-800",
+    dot: "bg-sky-500",
+  },
+  RETURNED_FOR_EDIT: {
+    label: "مُرجع للتعديل",
+    bg: "bg-amber-50 border border-amber-200",
+    text: "text-amber-800",
+    dot: "bg-amber-500",
+  },
+  INTEGRATION_FAILED: {
+    label: "فشل تكامل WSO2",
+    bg: "bg-rose-50 border border-rose-200",
+    text: "text-rose-800",
+    dot: "bg-rose-500",
+  },
+  COMPLETED: {
+    label: "الطلب مكتمل",
+    bg: "bg-[#1B8354]",
+    text: "text-white",
+    dot: "bg-white",
+  },
+  REJECTED: {
+    label: "الطلب مرفوض",
+    bg: "bg-[#5A6570]",
+    text: "text-white",
+    dot: "bg-white",
+  },
+};

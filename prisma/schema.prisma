@@ -1,0 +1,91 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Service {
+  id                  String           @id @default(cuid())
+  code                String           @unique
+  name                String
+  description         String
+  overview            String
+  processingMechanism String
+  beneficiaryTypes    String           // JSON array: ["INDIVIDUAL", "BUSINESS", "GOVERNMENT"]
+  tags                String           // JSON array of strings
+  slaDuration         String           @default("3-5 أيام")
+  responseTime        String           @default("فوري")
+  fees                String           @default("مجاناً")
+  launchDate          String           @default("1448/06/01")
+  requiredDocs        String           // JSON array of strings
+  terms               String           // JSON array of strings
+  formSchema          String           // JSON array of FormStep
+  workflowSteps       String           // JSON array of WorkflowStepDef
+  status              String           @default("PUBLISHED") // DRAFT | PUBLISHED
+  version             Int              @default(1)
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+  requests            ServiceRequest[]
+}
+
+model Wso2Connector {
+  id              String   @id @default(cuid())
+  name            String
+  description     String
+  baseUrl         String   @default("INTERNAL_MOCK")
+  endpointPath    String
+  httpMethod      String   @default("POST")
+  authType        String   @default("OAUTH2") // OAUTH2 | API_KEY | NONE
+  authConfig      String   @default("{}") // JSON
+  requestTemplate String   @default("{}") // JSON template with {{var}}
+  responseMapping String   @default("[]") // JSON array of { sourcePath, targetKey, label }
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model ServiceRequest {
+  id                  String       @id @default(cuid())
+  requestNumber       String       @unique
+  serviceId           String
+  service             Service      @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  serviceName         String
+  serviceVersion      Int          @default(1)
+  applicantName       String
+  applicantNationalId String
+  applicantType       String       // INDIVIDUAL | BUSINESS | GOVERNMENT
+  applicantEmail      String
+  applicantPhone      String
+  applicantOrgName    String?
+  applicantCrNumber   String?
+  applicantAddress    String?
+  termsAcceptedAt     DateTime     @default(now())
+  formData            String       @default("{}") // JSON object of field values
+  formSchemaSnapshot  String       @default("[]") // JSON array of FormStep
+  workflowSnapshot    String       @default("[]") // JSON array of WorkflowStepDef
+  integrationOutputs  String       @default("{}") // JSON object of WSO2 outputs
+  currentStepIndex    Int          @default(0)
+  status              String       @default("IN_PROGRESS") // IN_PROGRESS | RETURNED_FOR_EDIT | INTEGRATION_FAILED | COMPLETED | REJECTED
+  returnReason        String?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+  logs                RequestLog[]
+}
+
+model RequestLog {
+  id              String         @id @default(cuid())
+  requestId       String
+  request         ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  stepIndex       Int
+  stepName        String
+  stepType        String         // SUBMIT | HUMAN | WSO2 | RESUBMIT
+  actorName       String
+  actorRole       String
+  action          String         // SUBMITTED | APPROVED | REJECTED | RETURNED | RESUBMITTED | WSO2_SUCCESS | WSO2_FAILED
+  comment         String?
+  payloadSnapshot String?        // JSON string for WSO2 request/response debugging
+  createdAt       DateTime       @default(now())
+}
