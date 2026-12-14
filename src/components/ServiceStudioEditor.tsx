@@ -1112,33 +1112,37 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                                       defaults.dynamicSourceType = "LOOKUP";
                                       defaults.lookupCategory = "regions";
                                     }
-                                    if (nextType === "integration_display") {
-                                      defaults.required = false;
-                                      if (!fld.integrationEndpoint) {
-                                        defaults.integrationEndpoint = "/api/mock-wso2/cr-verify";
-                                        defaults.integrationResponsePath = "data.crStatus";
+                                      if (nextType === "integration_display") {
+                                        defaults.required = false;
+                                        if (!fld.integrationEndpoint) {
+                                          defaults.integrationEndpoint = "/api/mock-wso2/cr-verify";
+                                          defaults.integrationResponsePath = "data.crStatus";
+                                        }
                                       }
-                                    }
-                                    updateField(stepIdx, secIdx, fldIdx, defaults);
-                                  }}
-                                  className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white font-semibold"
-                                >
-                                  <option value="text">نص قصير</option>
-                                  <option value="textarea">نص طويل</option>
-                                  <option value="number">رقم</option>
-                                  <option value="date">تاريخ فقط</option>
-                                  <option value="time">وقت فقط</option>
-                                  <option value="datetime">تاريخ ووقت</option>
-                                  <option value="select">قائمة منسدلة ثابتة</option>
-                                  <option value="dynamic_select">
-                                    قائمة منسدلة متغيرة (Lookup / تكامل)
-                                  </option>
-                                  <option value="integration_display">
-                                    حقل عرض فقط (تكامل WSO2 / نفاذ SSO)
-                                  </option>
-                                  <option value="checkbox">خيار (نعم/لا)</option>
-                                  <option value="file">رفع مرفق</option>
-                                </select>
+                                      if (nextType === "map") {
+                                        defaults.colSpan = 3;
+                                      }
+                                      updateField(stepIdx, secIdx, fldIdx, defaults);
+                                    }}
+                                    className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white font-semibold"
+                                  >
+                                    <option value="text">نص قصير</option>
+                                    <option value="textarea">نص طويل</option>
+                                    <option value="number">رقم</option>
+                                    <option value="date">تاريخ فقط</option>
+                                    <option value="time">وقت فقط</option>
+                                    <option value="datetime">تاريخ ووقت</option>
+                                    <option value="select">قائمة منسدلة ثابتة</option>
+                                    <option value="dynamic_select">
+                                      قائمة منسدلة متغيرة (Lookup / تكامل)
+                                    </option>
+                                    <option value="integration_display">
+                                      حقل عرض فقط (تكامل WSO2 / نفاذ SSO)
+                                    </option>
+                                    <option value="map">خريطة وتحديد إحداثيات (Map)</option>
+                                    <option value="checkbox">خيار (نعم/لا)</option>
+                                    <option value="file">رفع مرفق</option>
+                                  </select>
                               </div>
 
                               <div className="sm:col-span-2">
@@ -1317,6 +1321,30 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                                     })()}
                                   </div>
                                 )}
+                              </div>
+                            )}
+
+                            {/* Extra Config Bar for MAP (Single or Multi-Coordinate Table) */}
+                            {fld.type === "map" && (
+                              <div className="p-3 rounded-lg bg-[#F0F7F4] border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
+                                <label className="inline-flex items-center gap-2 cursor-pointer font-bold text-[#146C43]">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(fld.allowMultipleCoords)}
+                                    onChange={(e) =>
+                                      updateField(stepIdx, secIdx, fldIdx, {
+                                        allowMultipleCoords: e.target.checked,
+                                      })
+                                    }
+                                    className="w-4 h-4 accent-[#1B8354] rounded"
+                                  />
+                                  <span>
+                                    السماح بإدخال أكثر من إحداثية (تُعرض الإحداثيات في جدول أسفل الخريطة)
+                                  </span>
+                                </label>
+                                <span className="text-[10px] text-slate-500">
+                                  يحفظ النظام تلقائياً خط العرض (Lat) وخط الطول (Lng) عند النقر على الخريطة.
+                                </span>
                               </div>
                             )}
 

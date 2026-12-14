@@ -34,6 +34,17 @@ import type {
 import { BENEFICIARY_LABELS } from "@/lib/types";
 import { TEXT_VALIDATION_PRESETS, validateTextFieldValue } from "@/lib/validation-presets";
 import { useNafath } from "@/components/NafathContext";
+import { MapValueDisplay } from "@/components/MapValueDisplay";
+import dynamic from "next/dynamic";
+
+const MapPickerField = dynamic(() => import("@/components/MapPickerField"), {
+  ssr: false,
+  loading: () => (
+    <div className="h-72 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-xs text-slate-500 animate-pulse">
+      جاري تحميل الخريطة التفاعلية...
+    </div>
+  ),
+});
 
 export default function DynamicServiceApplyPage() {
   const params = useParams<{ id: string }>();
@@ -120,7 +131,24 @@ export default function DynamicServiceApplyPage() {
           if (field.hidden) continue;
           const val = formData[field.key];
           if (field.required) {
-            if (
+            if (field.type === "map") {
+              const isValidMap = field.allowMultipleCoords
+                ? Array.isArray(val) && val.length > 0
+                : Boolean(
+                    val &&
+                      typeof val === "object" &&
+                      typeof (val as { lat?: unknown }).lat === "number" &&
+                      typeof (val as { lng?: unknown }).lng === "number"
+                  );
+              if (!isValidMap) {
+                setErrorMsg(
+                  `الحقل "${field.label}" إلزامي، يرجى تحديد ${
+                    field.allowMultipleCoords ? "إحداثية واحدة على الأقل" : "الموقع"
+                  } على الخريطة قبل المتابعة.`
+                );
+                return false;
+              }
+            } else if (
               val === undefined ||
               val === null ||
               (typeof val === "string" && val.trim() === "")
@@ -645,6 +673,16 @@ export default function DynamicServiceApplyPage() {
                                       </td>
                                       {visibleFields.map((field) => {
                                         const raw = row[field.key];
+                                        if (field.type === "map") {
+                                          return (
+                                            <td
+                                              key={field.id}
+                                              className="py-2 px-3 font-semibold text-slate-900"
+                                            >
+                                              <MapValueDisplay value={raw} />
+                                            </td>
+                                          );
+                                        }
                                         const display =
                                           field.type === "checkbox"
                                             ? raw
@@ -683,6 +721,14 @@ export default function DynamicServiceApplyPage() {
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                           {visibleFields.map((field) => {
                             const raw = formData[field.key];
+                            if (field.type === "map") {
+                              return (
+                                <div key={field.id} className="sm:col-span-2">
+                                  <div className="text-slate-500 mb-1.5">{field.label}</div>
+                                  <MapValueDisplay value={raw} />
+                                </div>
+                              );
+                            }
                             const display =
                               field.type === "checkbox"
                                 ? raw
@@ -816,6 +862,20 @@ function DynamicFieldInput({
       : field.colSpan === 2
         ? "sm:col-span-2"
         : "sm:col-span-1";
+
+  if (field.type === "map") {
+    return (
+      <div className="sm:col-span-3">
+        <MapPickerField
+          label={field.label}
+          required={field.required}
+          allowMultiple={Boolean(field.allowMultipleCoords)}
+          value={value}
+          onChange={onChange}
+        />
+      </div>
+    );
+  }
 
   if (field.type === "dynamic_select") {
     return (
@@ -1257,7 +1317,20 @@ function RepeatableSectionCard({
     for (const f of visibleFields) {
       const val = draft[f.key];
       if (f.required) {
-        if (val === undefined || val === null || (typeof val === "string" && val.trim() === "")) {
+        if (f.type === "map") {
+          const isValidMap = f.allowMultipleCoords
+            ? Array.isArray(val) && val.length > 0
+            : Boolean(
+                val &&
+                  typeof val === "object" &&
+                  typeof (val as { lat?: unknown }).lat === "number" &&
+                  typeof (val as { lng?: unknown }).lng === "number"
+              );
+          if (!isValidMap) {
+            setRowError(`يرجى تحديد موقع على الخريطة للحقل "${f.label}" قبل الإضافة للجدول.`);
+            return;
+          }
+        } else if (val === undefined || val === null || (typeof val === "string" && val.trim() === "")) {
           setRowError(`يرجى تعبئة الحقل الإلزامي "${f.label}" قبل الإضافة للجدول.`);
           return;
         }
@@ -1355,6 +1428,13 @@ function RepeatableSectionCard({
                     <td className="py-2.5 px-3 font-mono font-bold text-slate-500">{idx + 1}</td>
                     {visibleFields.map((fld) => {
                       const val = row[fld.key];
+                      if (fld.type === "map") {
+                        return (
+                          <td key={fld.id} className="py-2.5 px-3 font-semibold text-slate-900">
+                            <MapValueDisplay value={val} />
+                          </td>
+                        );
+                      }
                       const display =
                         fld.type === "checkbox"
                           ? val

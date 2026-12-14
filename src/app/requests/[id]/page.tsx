@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import type { ParsedRequest } from "@/lib/types";
 import { BENEFICIARY_LABELS, REQUEST_STATUS_META } from "@/lib/types";
+import { MapValueDisplay } from "@/components/MapValueDisplay";
 
 interface ActiveTransition {
   id: string;
@@ -480,6 +481,14 @@ export default function RequestDetailPage() {
                       <div key={sec.id} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         {sec.fields.map((fld) => {
                           const val = reqData.formData[fld.key];
+                          if (fld.type === "map") {
+                            return (
+                              <div key={fld.id} className="sm:col-span-2 p-3 rounded-lg bg-slate-50">
+                                <div className="text-slate-500 font-semibold">{fld.label}</div>
+                                <MapValueDisplay value={val} />
+                              </div>
+                            );
+                          }
                           const display =
                             fld.type === "checkbox"
                               ? val

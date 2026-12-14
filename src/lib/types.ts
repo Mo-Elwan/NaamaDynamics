@@ -17,7 +17,14 @@ export type FieldType =
   | "dynamic_select"
   | "checkbox"
   | "file"
-  | "integration_display";
+  | "integration_display"
+  | "map";
+
+export interface MapCoordinate {
+  lat: number;
+  lng: number;
+  label?: string;
+}
 
 export interface AnswerOption {
   labelAr: string;
@@ -58,6 +65,8 @@ export interface FormField {
   customRegex?: string;
   validationMessage?: string;
   maxLength?: number;
+  // For map field
+  allowMultipleCoords?: boolean;
 }
 
 export interface FormSection {
