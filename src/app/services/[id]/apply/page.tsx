@@ -1342,6 +1342,31 @@ function RepeatableSectionCard({
           return;
         }
       }
+      if (f.preventDuplicate) {
+        const hasVal =
+          val !== undefined &&
+          val !== null &&
+          (typeof val !== "string" || val.trim() !== "") &&
+          (!Array.isArray(val) || val.length > 0);
+        if (hasVal) {
+          const normalize = (v: unknown): string => {
+            if (v === undefined || v === null) return "";
+            if (typeof v === "string") return v.trim().toLowerCase();
+            if (typeof v === "number" || typeof v === "boolean") {
+              return String(v).trim().toLowerCase();
+            }
+            return JSON.stringify(v);
+          };
+          const currentNorm = normalize(val);
+          const isDuplicate = rows.some((r) => normalize(r[f.key]) === currentNorm);
+          if (isDuplicate) {
+            setRowError(
+              `القيمة المدخلة في حقل "${f.label}" مكررة وموجودة مسبقاً في الجدول، يرجى إدخال قيمة مختلفة.`
+            );
+            return;
+          }
+        }
+      }
     }
     onChangeRows([...rows, { ...draft }]);
     setDraft({});
@@ -1406,7 +1431,12 @@ function RepeatableSectionCard({
                 <th className="py-2.5 px-3 font-bold">#</th>
                 {visibleFields.map((fld) => (
                   <th key={fld.id} className="py-2.5 px-3 font-bold">
-                    {fld.label}
+                    <span>{fld.label}</span>
+                    {fld.preventDuplicate && (
+                      <span className="mr-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">
+                        فريد
+                      </span>
+                    )}
                   </th>
                 ))}
                 <th className="py-2.5 px-3 font-bold text-left">حذف</th>

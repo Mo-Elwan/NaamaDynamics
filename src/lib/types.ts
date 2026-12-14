@@ -67,6 +67,8 @@ export interface FormField {
   maxLength?: number;
   // For map field
   allowMultipleCoords?: boolean;
+  // For fields inside a repeatable section: prevent duplicate values across rows
+  preventDuplicate?: boolean;
 }
 
 export interface FormSection {

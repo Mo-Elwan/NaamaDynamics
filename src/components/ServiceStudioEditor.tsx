@@ -1211,6 +1211,30 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                               </div>
                             </div>
 
+                            {/* Duplicate Prevention Option (Only when parent section is Repeatable) */}
+                            {sec.isRepeatable && fld.type !== "integration_display" && (
+                              <div className="px-3 py-2 rounded-lg bg-amber-50/70 border border-amber-200/80 flex flex-wrap items-center justify-between gap-2">
+                                <label className="inline-flex items-center gap-2 cursor-pointer text-[11px] font-bold text-amber-900">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(fld.preventDuplicate)}
+                                    onChange={(e) =>
+                                      updateField(stepIdx, secIdx, fldIdx, {
+                                        preventDuplicate: e.target.checked,
+                                      })
+                                    }
+                                    className="w-3.5 h-3.5 accent-[#1B8354] rounded"
+                                  />
+                                  <span>التحقق من عدم التكرار (منع إدخال نفس القيمة مرتين في هذا القسم)</span>
+                                </label>
+                                {fld.preventDuplicate && (
+                                  <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                    قيمة فريدة
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
                             {/* Extra Config Bar for TEXT (Regex Validation Presets + MaxLength <= 255) */}
                             {fld.type === "text" && (
                               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
