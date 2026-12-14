@@ -145,6 +145,12 @@ export async function ensureEnterpriseSeeded() {
     });
   }
 
+  // Ensure existing seeded admin email is updated automatically
+  await prisma.groupMember.updateMany({
+    where: { username: "m.alwan@mewa.gov.sa" },
+    data: { username: "melwan@mewa.gov.sa" },
+  });
+
   // 2. Seed Employee Groups & Members
   const grpCount = await prisma.employeeGroup.count();
   if (grpCount === 0) {
@@ -156,7 +162,7 @@ export async function ensureEnterpriseSeeded() {
         scope: "ALL_BRANCHES",
         systemCode: "GENERAL",
         members: [
-          { username: "m.alwan@mewa.gov.sa", displayName: "محمد عبدالرحيم علوان" },
+          { username: "melwan@mewa.gov.sa", displayName: "محمد عبدالرحيم علوان" },
           { username: "admin@naama.gov.sa", displayName: "مدير منصة نما" },
         ],
       },
