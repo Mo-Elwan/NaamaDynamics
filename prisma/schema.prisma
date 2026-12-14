@@ -90,9 +90,19 @@ model RequestLog {
   createdAt       DateTime       @default(now())
 }
 
+model LookupTable {
+  id              String   @id @default(cuid())
+  code            String   @unique // e.g. "regions", "governorates", "visit_purposes"
+  name            String
+  description     String   @default("")
+  parentTableCode String?  // optional parent table code for cascading lookups
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
 model LookupItem {
   id         String   @id @default(cuid())
-  category   String   // e.g. "regions", "governorates", "branches", "activities"
+  category   String   // matches LookupTable.code
   code       String
   label      String
   parentCode String?  // e.g. region code for governorates cascading filter

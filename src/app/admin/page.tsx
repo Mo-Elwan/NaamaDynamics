@@ -14,9 +14,11 @@ import {
   CheckCircle2,
   XCircle,
   Sliders,
+  Database,
 } from "lucide-react";
 import type { ParsedService } from "@/lib/types";
 import { BENEFICIARY_LABELS } from "@/lib/types";
+import { AdminLookupsManager } from "@/components/AdminLookupsManager";
 
 interface ConnectorItem {
   id: string;
@@ -31,7 +33,7 @@ interface ConnectorItem {
 }
 
 export default function AdminDashboardPage() {
-  const [tab, setTab] = useState<"services" | "wso2">("services");
+  const [tab, setTab] = useState<"services" | "lookups" | "wso2">("services");
   const [services, setServices] = useState<ParsedService[]>([]);
   const [connectors, setConnectors] = useState<ConnectorItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -174,6 +176,17 @@ export default function AdminDashboardPage() {
               الخدمات الديناميكية ({services.length})
             </button>
             <button
+              onClick={() => setTab("lookups")}
+              className={`pb-3 text-sm font-bold border-b-2 flex items-center gap-2 transition cursor-pointer ${
+                tab === "lookups"
+                  ? "border-[#1B8354] text-[#1B8354]"
+                  : "border-transparent text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Database className="w-4 h-4" />
+              إدارة جداول الـ Lookups
+            </button>
+            <button
               onClick={() => setTab("wso2")}
               className={`pb-3 text-sm font-bold border-b-2 flex items-center gap-2 transition cursor-pointer ${
                 tab === "wso2"
@@ -189,7 +202,9 @@ export default function AdminDashboardPage() {
       </section>
 
       <section className="max-w-[1360px] mx-auto px-4 sm:px-6 py-8">
-        {loading ? (
+        {tab === "lookups" ? (
+          <AdminLookupsManager />
+        ) : loading ? (
           <div className="h-48 bg-slate-100 rounded-xl animate-pulse" />
         ) : tab === "services" ? (
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">

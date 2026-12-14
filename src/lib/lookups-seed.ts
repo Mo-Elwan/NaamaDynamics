@@ -61,9 +61,47 @@ export const DEFAULT_LOOKUP_ITEMS: Array<{
   { category: "activities", code: "ACT-04", label: "تربية الماشية والمناحل", sortOrder: 4 },
 ];
 
+export const DEFAULT_LOOKUP_TABLES = [
+  {
+    code: "regions",
+    name: "المناطق الإدارية",
+    description: "قائمة المناطق الإدارية في المملكة العربية السعودية",
+    parentTableCode: null,
+  },
+  {
+    code: "governorates",
+    name: "المحافظات",
+    description: "قائمة المحافظات مرتبطة بالمناطق الإدارية للتصفية التلقائية",
+    parentTableCode: "regions",
+  },
+  {
+    code: "branches",
+    name: "فروع ومواقع الوزارة",
+    description: "مقرات وفروع الوزارة حسب المنطقة",
+    parentTableCode: "regions",
+  },
+  {
+    code: "activities",
+    name: "الأنشطة الزراعية والمائية",
+    description: "تصنيفات الأنشطة المعتمدة في منصة نما",
+    parentTableCode: null,
+  },
+];
+
 export async function ensureLookupsSeeded() {
-  const count = await prisma.lookupItem.count();
-  if (count > 0) return;
+  const tableCount = await prisma.lookupTable.count();
+  if (tableCount === 0) {
+    for (const tbl of DEFAULT_LOOKUP_TABLES) {
+      await prisma.lookupTable.upsert({
+        where: { code: tbl.code },
+        update: {},
+        create: tbl,
+      });
+    }
+  }
+
+  const itemCount = await prisma.lookupItem.count();
+  if (itemCount > 0) return;
 
   for (const item of DEFAULT_LOOKUP_ITEMS) {
     await prisma.lookupItem.upsert({

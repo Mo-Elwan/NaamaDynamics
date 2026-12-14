@@ -107,6 +107,11 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
 
   const [activeTab, setActiveTab] = useState<"card" | "form" | "workflow">("card");
   const [connectors, setConnectors] = useState<ConnectorOption[]>([]);
+  const [lookupTables, setLookupTables] = useState<
+    Array<{ code: string; name: string; parentTableCode?: string | null }>
+  >(
+    LOOKUP_OPTIONS.map((o) => ({ code: o.value, name: o.label }))
+  );
   const [loading, setLoading] = useState(Boolean(serviceId));
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -146,6 +151,15 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
     fetch("/api/connectors")
       .then((r) => r.json())
       .then((data) => setConnectors(data as ConnectorOption[]))
+      .catch(() => {});
+
+    fetch("/api/lookups")
+      .then((r) => r.json())
+      .then((data: { tables?: Array<{ code: string; name: string; parentTableCode?: string | null }> }) => {
+        if (data.tables && data.tables.length > 0) {
+          setLookupTables(data.tables);
+        }
+      })
       .catch(() => {});
 
     if (serviceId) {
@@ -1074,9 +1088,12 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                                       }
                                       className="w-full px-2 py-1.5 rounded border border-emerald-300 bg-white"
                                     >
-                                      {LOOKUP_OPTIONS.map((opt) => (
-                                        <option key={opt.value} value={opt.value}>
-                                          {opt.label}
+                                      {lookupTables.map((tbl) => (
+                                        <option key={tbl.code} value={tbl.code}>
+                                          {tbl.name}
+                                          {tbl.parentTableCode
+                                            ? ` (مرتبط بـ ${tbl.parentTableCode})`
+                                            : ""}
                                         </option>
                                       ))}
                                     </select>
