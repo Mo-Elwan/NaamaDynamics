@@ -17,6 +17,7 @@ import {
   MessageSquareWarning,
   Flag,
   PlayCircle,
+  Copy,
 } from "lucide-react";
 
 interface GroupItem {
@@ -106,6 +107,15 @@ export default function AdminWorkflowsPage() {
   // Add Workflow modal/panel
   const [showNewWf, setShowNewWf] = useState(false);
   const [newWf, setNewWf] = useState({ nameAr: "", description: "" });
+
+  // Clone Workflow panel
+  const [showCloneWf, setShowCloneWf] = useState(false);
+  const [cloning, setCloning] = useState(false);
+  const [cloneForm, setCloneForm] = useState({
+    sourceWorkflowId: "",
+    nameAr: "",
+    includeActors: true,
+  });
 
   // Add Stage inline panel
   const [showNewStage, setShowNewStage] = useState(false);
@@ -275,6 +285,41 @@ export default function AdminWorkflowsPage() {
     await loadAll(selectedWfId, selectedStageId);
   };
 
+  const handleCloneWorkflow = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cloneForm.sourceWorkflowId || !cloneForm.nameAr.trim()) return;
+    setCloning(true);
+    try {
+      const res = await fetch("/api/workflows/clone", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(cloneForm),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.error || "تعذر نسخ مسار العمل");
+        return;
+      }
+      const created = (await res.json()) as WorkflowItem;
+      setShowCloneWf(false);
+      await loadAll(created.id, created.stages[0]?.id);
+    } finally {
+      setCloning(false);
+    }
+  };
+
+  const openClonePanel = () => {
+    const src = selectedWf || workflows[0];
+    setCloneForm({
+      sourceWorkflowId: src?.id || "",
+      nameAr: src ? `نسخة من ${src.nameAr}` : "",
+      includeActors: true,
+    });
+    setViewMode("designer");
+    setShowNewWf(false);
+    setShowCloneWf((v) => !v);
+  };
+
   const availableGroupsToAdd = groups.filter(
     (g) => !selectedStage?.actors.some((a) => a.groupId === g.id)
   );
@@ -319,8 +364,19 @@ export default function AdminWorkflowsPage() {
 
           <button
             type="button"
+            disabled={workflows.length === 0}
+            onClick={openClonePanel}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#1B8354] bg-white hover:bg-[#F0F7F4] text-[#1B8354] font-bold cursor-pointer disabled:opacity-40"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            نسخ مسار عمل
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               setViewMode("designer");
+              setShowCloneWf(false);
               setShowNewWf((v) => !v);
             }}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white font-bold cursor-pointer"
@@ -330,6 +386,82 @@ export default function AdminWorkflowsPage() {
           </button>
         </div>
       </div>
+
+      {/* Clone Existing Workflow Form */}
+      {showCloneWf && (
+        <form
+          onSubmit={handleCloneWorkflow}
+          className="bg-sky-50/70 border border-sky-200 rounded-xl p-4 space-y-3"
+        >
+          <div className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
+            <Copy className="w-4 h-4 text-[#1B8354]" />
+            نسخ مسار عمل موجود (بجميع مراحله وإجراءاته)
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <div className="sm:col-span-4">
+              <label className="block font-bold text-slate-700 mb-1">المسار المصدر *</label>
+              <select
+                required
+                value={cloneForm.sourceWorkflowId}
+                onChange={(e) => {
+                  const src = workflows.find((w) => w.id === e.target.value);
+                  setCloneForm((prev) => ({
+                    ...prev,
+                    sourceWorkflowId: e.target.value,
+                    nameAr: src ? `نسخة من ${src.nameAr}` : prev.nameAr,
+                  }));
+                }}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
+              >
+                {workflows.map((wf) => (
+                  <option key={wf.id} value={wf.id}>
+                    {wf.nameAr} ({wf.stages.length} مراحل)
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-4">
+              <label className="block font-bold text-slate-700 mb-1">اسم المسار الجديد *</label>
+              <input
+                required
+                value={cloneForm.nameAr}
+                onChange={(e) => setCloneForm({ ...cloneForm, nameAr: e.target.value })}
+                placeholder="مثال: مسار تراخيص المياه المعدل"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"
+              />
+            </div>
+            <div className="sm:col-span-4 flex items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={cloneForm.includeActors}
+                  onChange={(e) =>
+                    setCloneForm({ ...cloneForm, includeActors: e.target.checked })
+                  }
+                  className="accent-[#1B8354] w-4 h-4"
+                />
+                <span>نسخ الصلاحيات</span>
+              </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowCloneWf(false)}
+                  className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={cloning}
+                  className="px-4 py-2 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {cloning ? "جاري النسخ..." : "تأكيد النسخ"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </form>
+      )}
 
       {/* Add New Workflow Compact Form */}
       {showNewWf && (
