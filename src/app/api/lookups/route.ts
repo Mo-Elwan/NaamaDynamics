@@ -1,16 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { ensureLookupsSeeded } from "@/lib/lookups-seed";
+import { ensureEnterpriseSeeded } from "@/lib/bootstrap-seed";
 
 export async function GET(request: NextRequest) {
   try {
-    await ensureLookupsSeeded();
+    await ensureEnterpriseSeeded();
     const { searchParams } = new URL(request.url);
     const category = searchParams.get("category");
     const parent = searchParams.get("parent")?.trim();
+    const systemId = searchParams.get("systemId");
+    const includeGeneral = searchParams.get("includeGeneral") === "true";
 
     if (!category) {
+      let whereClause: Record<string, unknown> | undefined;
+      if (systemId && systemId !== "ALL") {
+        if (includeGeneral) {
+          const gen = await prisma.ministrySystem.findUnique({ where: { code: "GENERAL" } });
+          whereClause = {
+            OR: [
+              { systemId },
+              ...(gen ? [{ systemId: gen.id }] : []),
+              { systemId: null },
+            ],
+          };
+        } else {
+          whereClause = { systemId };
+        }
+      }
+
       const tables = await prisma.lookupTable.findMany({
+        where: whereClause,
+        include: { system: { select: { id: true, code: true, nameAr: true } } },
         orderBy: { createdAt: "asc" },
       });
       const counts = await prisma.lookupItem.groupBy({
@@ -51,7 +71,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    await ensureLookupsSeeded();
+    await ensureEnterpriseSeeded();
     const body = await request.json();
     const rawCode = String(body.code || "")
       .trim()
@@ -73,7 +93,9 @@ export async function POST(request: NextRequest) {
         name,
         description: String(body.description || "").trim(),
         parentTableCode: body.parentTableCode ? String(body.parentTableCode).trim() : null,
+        systemId: body.systemId || null,
       },
+      include: { system: { select: { id: true, code: true, nameAr: true } } },
     });
 
     return NextResponse.json({ ...created, itemCount: 0 }, { status: 201 });

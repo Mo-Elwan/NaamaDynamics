@@ -9,7 +9,12 @@ export async function GET(
   const { id } = await context.params;
   const service = await prisma.service.findUnique({
     where: { id },
-    include: { _count: { select: { requests: true } } },
+    include: {
+      _count: { select: { requests: true } },
+      system: { select: { id: true, code: true, nameAr: true } },
+      subGroup: { select: { id: true, code: true, nameAr: true } },
+      workflow: { select: { id: true, code: true, nameAr: true } },
+    },
   });
 
   if (!service) {
@@ -36,6 +41,7 @@ export async function PUT(
       where: { id },
       data: {
         name: body.name ?? existing.name,
+        nameEn: body.nameEn ?? existing.nameEn,
         code: body.code ?? existing.code,
         description: body.description ?? existing.description,
         overview: body.overview ?? existing.overview,
@@ -58,10 +64,18 @@ export async function PUT(
         workflowSteps: body.workflowSteps
           ? JSON.stringify(body.workflowSteps)
           : existing.workflowSteps,
+        systemId: body.systemId !== undefined ? body.systemId || null : existing.systemId,
+        subGroupId: body.subGroupId !== undefined ? body.subGroupId || null : existing.subGroupId,
+        workflowId: body.workflowId !== undefined ? body.workflowId || null : existing.workflowId,
         status: body.status ?? existing.status,
         version: existing.version + 1,
       },
-      include: { _count: { select: { requests: true } } },
+      include: {
+        _count: { select: { requests: true } },
+        system: { select: { id: true, code: true, nameAr: true } },
+        subGroup: { select: { id: true, code: true, nameAr: true } },
+        workflow: { select: { id: true, code: true, nameAr: true } },
+      },
     });
 
     return NextResponse.json(serializeService(updated));

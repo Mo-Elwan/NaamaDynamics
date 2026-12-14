@@ -20,9 +20,29 @@ import {
 import type { ParsedRequest } from "@/lib/types";
 import { BENEFICIARY_LABELS, REQUEST_STATUS_META } from "@/lib/types";
 
+interface ActiveTransition {
+  id: string;
+  actionCode: string;
+  actionNameAr: string;
+  actionColor: string;
+  toStageCode: string;
+  toStageNameAr: string;
+  requiresComment: boolean;
+}
+
+const TRANSITION_BTN_CLASS: Record<string, string> = {
+  green: "bg-[#1B8354] hover:bg-[#146C43] text-white",
+  amber: "bg-[#F5B014] hover:bg-amber-500 text-slate-900",
+  slate: "bg-[#64748B] hover:bg-slate-600 text-white",
+  red: "bg-[#DC3545] hover:bg-rose-700 text-white",
+  indigo: "bg-indigo-600 hover:bg-indigo-700 text-white",
+};
+
 export default function RequestDetailPage() {
   const params = useParams<{ id: string }>();
-  const [reqData, setReqData] = useState<ParsedRequest | null>(null);
+  const [reqData, setReqData] = useState<
+    (ParsedRequest & { activeTransitions?: ActiveTransition[] }) | null
+  >(null);
   const [loading, setLoading] = useState(true);
   const [comment, setComment] = useState("");
   const [actorName, setActorName] = useState("م. سلمان الحربي");
@@ -34,7 +54,9 @@ export default function RequestDetailPage() {
     try {
       const res = await fetch(`/api/requests/${params.id}`);
       if (res.ok) {
-        const parsed = (await res.json()) as ParsedRequest;
+        const parsed = (await res.json()) as ParsedRequest & {
+          activeTransitions?: ActiveTransition[];
+        };
         setReqData(parsed);
         setEditFormData(parsed.formData || {});
       }
@@ -48,9 +70,14 @@ export default function RequestDetailPage() {
   }, [loadRequest]);
 
   const runAction = async (
-    action: "APPROVE" | "REJECT" | "RETURN" | "RESUBMIT" | "RETRY_WSO2"
+    action: "APPROVE" | "REJECT" | "RETURN" | "RESUBMIT" | "RETRY_WSO2" | "TRANSITION",
+    transition?: ActiveTransition
   ) => {
     if (!reqData) return;
+    if (transition?.requiresComment && !comment.trim()) {
+      alert(`الإجراء "${transition.actionNameAr}" يتطلب كتابة تعليق للمستفيد أولاً.`);
+      return;
+    }
     setBusy(true);
     try {
       const currentStep = reqData.workflowSnapshot[reqData.currentStepIndex];
@@ -59,18 +86,20 @@ export default function RequestDetailPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action,
+          transitionId: transition?.id,
           comment: comment.trim() || undefined,
           actorName,
           actorRole: currentStep?.assignedRole || "موظف المعالجة",
           updatedFormData: action === "RESUBMIT" ? editFormData : undefined,
         }),
       });
-      if (res.ok) {
-        const updated = (await res.json()) as ParsedRequest;
-        setReqData(updated);
-        setEditFormData(updated.formData || {});
-        setComment("");
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.error || "تعذر تنفيذ الإجراء");
+        return;
       }
+      await loadRequest();
+      setComment("");
     } finally {
       setBusy(false);
     }
@@ -183,63 +212,85 @@ export default function RequestDetailPage() {
       <section className="max-w-[1360px] mx-auto px-4 sm:px-6 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Right 8 cols: Action Panel + Form Data + WSO2 Outputs */}
         <div className="lg:col-span-8 space-y-6">
-          {/* EMPLOYEE ACTION PANEL (when IN_PROGRESS on a HUMAN step) */}
-          {reqData.status === "IN_PROGRESS" && currentStep?.type === "HUMAN" && (
-            <div className="bg-[#F0F7F4] border-2 border-[#1B8354]/40 rounded-xl p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-extrabold text-[#146C43]">
-                    إجراء الموظف للمرحلة الحالية: {currentStep.name}
-                  </h2>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    الدور المسؤول: <strong>{currentStep.assignedRole || "موظف المعالجة"}</strong> —
-                    عند الموافقة سيتم الانتقال للخطوة التالية وتنفيذ أي تكامل WSO2 تالٍ تلقائياً.
-                  </p>
+          {/* EMPLOYEE ACTION PANEL (State-Machine Transitions OR Legacy Sequential Step) */}
+          {(reqData.status === "IN_PROGRESS" || reqData.status === "ON_HOLD") &&
+            ((reqData.activeTransitions && reqData.activeTransitions.length > 0) ||
+              currentStep?.type === "HUMAN") && (
+              <div className="bg-[#F0F7F4] border-2 border-[#1B8354]/40 rounded-xl p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-extrabold text-[#146C43]">
+                      إجراء الموظف للمرحلة الحالية:{" "}
+                      {reqData.currentStageName || currentStep?.name}
+                    </h2>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      اختر الإجراء المناسب وفق قواعد مسار العمل المعتمدة.
+                    </p>
+                  </div>
+                  <input
+                    value={actorName}
+                    onChange={(e) => setActorName(e.target.value)}
+                    className="px-3 py-1.5 rounded-md border border-emerald-200 bg-white text-xs font-semibold"
+                    placeholder="اسم الموظف"
+                  />
                 </div>
-                <input
-                  value={actorName}
-                  onChange={(e) => setActorName(e.target.value)}
-                  className="px-3 py-1.5 rounded-md border border-emerald-200 bg-white text-xs font-semibold"
-                  placeholder="اسم الموظف"
+
+                <textarea
+                  rows={2}
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  placeholder="أضف تعليقاً أو سبباً للمستفيد (إلزامي للإجراءات التي تتطلب تعليقاً)..."
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#1B8354]"
                 />
-              </div>
 
-              <textarea
-                rows={2}
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                placeholder="أضف ملاحظة أو سبب الإرجاع / الرفض (اختياري)..."
-                className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#1B8354]"
-              />
-
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  disabled={busy}
-                  onClick={() => runAction("APPROVE")}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  موافقة وإحالة للخطوة التالية
-                </button>
-                <button
-                  disabled={busy}
-                  onClick={() => runAction("RETURN")}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  إرجاع للمستفيد للتعديل
-                </button>
-                <button
-                  disabled={busy}
-                  onClick={() => runAction("REJECT")}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
-                >
-                  <XCircle className="w-4 h-4" />
-                  رفض الطلب
-                </button>
+                {reqData.activeTransitions && reqData.activeTransitions.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-3">
+                    {reqData.activeTransitions.map((tr) => (
+                      <button
+                        key={tr.id}
+                        disabled={busy}
+                        onClick={() => runAction("TRANSITION", tr)}
+                        className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
+                          TRANSITION_BTN_CLASS[tr.actionColor] || TRANSITION_BTN_CLASS.green
+                        }`}
+                      >
+                        <span>{tr.actionNameAr}</span>
+                        {tr.requiresComment && (
+                          <span className="text-[10px] opacity-85">(يتطلب تعليقاً)</span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      disabled={busy}
+                      onClick={() => runAction("APPROVE")}
+                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      موافقة وإحالة للخطوة التالية
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() => runAction("RETURN")}
+                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      إرجاع للمستفيد للتعديل
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() => runAction("REJECT")}
+                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                    >
+                      <XCircle className="w-4 h-4" />
+                      رفض الطلب
+                    </button>
+                  </div>
+                )}
               </div>
-            </div>
-          )}
+            )}
 
           {/* RETRY WSO2 PANEL (when INTEGRATION_FAILED) */}
           {reqData.status === "INTEGRATION_FAILED" && (

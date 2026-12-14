@@ -19,15 +19,29 @@ export type FieldType =
   | "file"
   | "integration_display";
 
+export interface AnswerOption {
+  labelAr: string;
+  labelEn?: string;
+  code?: string;
+  weight?: number;
+  hidden?: boolean;
+}
+
 export interface FormField {
   id: string;
   key: string; // Used in WSO2 mapping e.g. {{form.factory_name}}
   label: string;
+  labelEn?: string;
+  description?: string;
+  descriptionEn?: string;
   type: FieldType;
   required: boolean;
+  hidden?: boolean;
+  ssoMapping?: string; // e.g. "nationalId" | "fullName" | "email" | "phone" | "crNumber" | "orgName"
   placeholder?: string;
   helperText?: string;
-  options?: string[]; // For static select fields
+  options?: string[]; // Simple static select options
+  answerOptions?: AnswerOption[]; // Rich bilingual options (from السؤال.png)
   colSpan?: 1 | 2 | 3;
   // For dynamic_select (Lookup or WSO2)
   dynamicSourceType?: "LOOKUP" | "WSO2";
@@ -98,6 +112,7 @@ export interface ParsedService {
   id: string;
   code: string;
   name: string;
+  nameEn?: string;
   description: string;
   overview: string;
   processingMechanism: string;
@@ -111,6 +126,12 @@ export interface ParsedService {
   terms: string[];
   formSchema: FormStep[];
   workflowSteps: WorkflowStepDef[];
+  systemId?: string | null;
+  subGroupId?: string | null;
+  workflowId?: string | null;
+  system?: { id: string; code: string; nameAr: string } | null;
+  subGroup?: { id: string; code: string; nameAr: string } | null;
+  workflow?: { id: string; code: string; nameAr: string } | null;
   status: "DRAFT" | "PUBLISHED";
   version: number;
   createdAt: string;
@@ -124,6 +145,7 @@ export interface ParsedRequest {
   serviceId: string;
   serviceName: string;
   serviceVersion: number;
+  systemId?: string | null;
   applicantName: string;
   applicantNationalId: string;
   applicantType: BeneficiaryType;
@@ -138,9 +160,12 @@ export interface ParsedRequest {
   workflowSnapshot: WorkflowStepDef[];
   integrationOutputs: Record<string, { label: string; value: unknown; stepName: string }>;
   currentStepIndex: number;
+  currentStageCode?: string | null;
+  currentStageName?: string | null;
   status:
     | "IN_PROGRESS"
     | "RETURNED_FOR_EDIT"
+    | "ON_HOLD"
     | "INTEGRATION_FAILED"
     | "COMPLETED"
     | "REJECTED";
@@ -176,6 +201,12 @@ export const REQUEST_STATUS_META: Record<
     bg: "bg-amber-50 border border-amber-200",
     text: "text-amber-800",
     dot: "bg-amber-500",
+  },
+  ON_HOLD: {
+    label: "معلق مؤقتاً",
+    bg: "bg-slate-100 border border-slate-300",
+    text: "text-slate-700",
+    dot: "bg-slate-500",
   },
   INTEGRATION_FAILED: {
     label: "فشل تكامل WSO2",

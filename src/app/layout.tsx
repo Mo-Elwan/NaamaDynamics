@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import { IBM_Plex_Sans_Arabic } from "next/font/google";
 import "./globals.css";
 import { NafathProvider } from "@/components/NafathContext";
-import { NaamaHeader } from "@/components/NaamaHeader";
-import { NaamaFooter } from "@/components/NaamaFooter";
+import { PortalShell } from "@/components/PortalShell";
 
 const ibmArabic = IBM_Plex_Sans_Arabic({
   subsets: ["arabic", "latin"],
@@ -15,7 +14,7 @@ const ibmArabic = IBM_Plex_Sans_Arabic({
 export const metadata: Metadata = {
   title: "منصة نما الديناميكية | NaamaDynamics",
   description:
-    "منصة بناء وإدارة الخدمات الإلكترونية الديناميكية بهوية منصة نما مع محرك سير عمل مرن وتكامل WSO2",
+    "منصة بناء وإدارة الخدمات الإلكترونية الديناميكية بهوية منصة نما مع محرك مسارات العمل وبوابة الأنظمة الداخلية",
 };
 
 export default function RootLayout({
@@ -25,11 +24,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ar" dir="rtl" className={ibmArabic.variable}>
-      <body className="min-h-screen flex flex-col bg-white text-slate-800 antialiased">
+      <body className="min-h-screen bg-white text-slate-800 antialiased">
         <NafathProvider>
-          <NaamaHeader />
-          <main className="flex-1">{children}</main>
-          <NaamaFooter />
+          <PortalShell>{children}</PortalShell>
         </NafathProvider>
       </body>
     </html>

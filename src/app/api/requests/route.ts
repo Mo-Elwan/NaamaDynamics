@@ -38,12 +38,28 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { serviceId, applicant, formData } = body;
 
-    const service = await prisma.service.findUnique({ where: { id: serviceId } });
+    const service = await prisma.service.findUnique({
+      where: { id: serviceId },
+      include: {
+        workflow: {
+          include: {
+            stages: {
+              orderBy: { order: "asc" },
+              include: { transitions: { orderBy: { order: "asc" } } },
+            },
+          },
+        },
+      },
+    });
     if (!service) {
       return NextResponse.json({ error: "الخدمة غير موجودة" }, { status: 404 });
     }
 
     const requestNumber = String(Math.floor(100000 + Math.random() * 899999));
+
+    // If service uses a State-Machine Workflow, initialize at its start stage
+    const smStages = service.workflow?.stages || [];
+    const startStage = smStages.find((s) => s.isStart) || smStages[0];
 
     const created = await prisma.serviceRequest.create({
       data: {
@@ -51,6 +67,7 @@ export async function POST(request: NextRequest) {
         serviceId: service.id,
         serviceName: service.name,
         serviceVersion: service.version,
+        systemId: service.systemId || null,
         applicantName: applicant.fullName,
         applicantNationalId: applicant.nationalId,
         applicantType: applicant.accountType,
@@ -64,6 +81,8 @@ export async function POST(request: NextRequest) {
         workflowSnapshot: service.workflowSteps,
         integrationOutputs: JSON.stringify({}),
         currentStepIndex: 0,
+        currentStageCode: startStage?.code || null,
+        currentStageName: startStage?.nameAr || null,
         status: "IN_PROGRESS",
       },
     });
@@ -81,7 +100,16 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    // Advance workflow automatically (executes any leading WSO2 steps!)
+    // If using State-Machine Workflow without leading legacy WSO2 steps, return directly
+    if (startStage) {
+      const refreshed = await prisma.serviceRequest.findUnique({
+        where: { id: created.id },
+        include: { logs: { orderBy: { createdAt: "asc" } } },
+      });
+      return NextResponse.json(serializeRequest(refreshed!), { status: 201 });
+    }
+
+    // Legacy sequential workflow advance
     const updated = await advanceWorkflow(created.id);
     return NextResponse.json(serializeRequest(updated!), { status: 201 });
   } catch (error) {

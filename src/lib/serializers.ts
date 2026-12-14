@@ -11,12 +11,18 @@ function safeParse<T>(raw: string | null | undefined, fallback: T): T {
 }
 
 export function serializeService(
-  s: Service & { _count?: { requests: number } }
+  s: Service & {
+    _count?: { requests: number };
+    system?: { id: string; code: string; nameAr: string } | null;
+    subGroup?: { id: string; code: string; nameAr: string } | null;
+    workflow?: { id: string; code: string; nameAr: string } | null;
+  }
 ): ParsedService {
   return {
     id: s.id,
     code: s.code,
     name: s.name,
+    nameEn: s.nameEn,
     description: s.description,
     overview: s.overview,
     processingMechanism: s.processingMechanism,
@@ -30,6 +36,12 @@ export function serializeService(
     terms: safeParse(s.terms, []),
     formSchema: safeParse(s.formSchema, []),
     workflowSteps: safeParse(s.workflowSteps, []),
+    systemId: s.systemId,
+    subGroupId: s.subGroupId,
+    workflowId: s.workflowId,
+    system: s.system ?? null,
+    subGroup: s.subGroup ?? null,
+    workflow: s.workflow ?? null,
     status: s.status === "DRAFT" ? "DRAFT" : "PUBLISHED",
     version: s.version,
     createdAt: s.createdAt.toISOString(),
@@ -47,6 +59,7 @@ export function serializeRequest(
     serviceId: r.serviceId,
     serviceName: r.serviceName,
     serviceVersion: r.serviceVersion,
+    systemId: r.systemId,
     applicantName: r.applicantName,
     applicantNationalId: r.applicantNationalId,
     applicantType: r.applicantType as ParsedRequest["applicantType"],
@@ -61,6 +74,8 @@ export function serializeRequest(
     workflowSnapshot: safeParse(r.workflowSnapshot, []),
     integrationOutputs: safeParse(r.integrationOutputs, {}),
     currentStepIndex: r.currentStepIndex,
+    currentStageCode: r.currentStageCode,
+    currentStageName: r.currentStageName,
     status: r.status as ParsedRequest["status"],
     returnReason: r.returnReason,
     createdAt: r.createdAt.toISOString(),

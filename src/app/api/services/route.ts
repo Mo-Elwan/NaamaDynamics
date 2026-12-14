@@ -1,16 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { serializeService } from "@/lib/serializers";
+import { ensureEnterpriseSeeded } from "@/lib/bootstrap-seed";
 
 export async function GET(request: NextRequest) {
+  await ensureEnterpriseSeeded();
   const { searchParams } = new URL(request.url);
   const status = searchParams.get("status");
   const beneficiary = searchParams.get("beneficiary");
+  const systemId = searchParams.get("systemId");
+  const subGroupId = searchParams.get("subGroupId");
   const q = searchParams.get("q")?.trim().toLowerCase();
 
   const services = await prisma.service.findMany({
-    where: status ? { status } : undefined,
-    include: { _count: { select: { requests: true } } },
+    where: {
+      ...(status ? { status } : {}),
+      ...(systemId && systemId !== "ALL" ? { systemId } : {}),
+      ...(subGroupId && subGroupId !== "ALL" ? { subGroupId } : {}),
+    },
+    include: {
+      _count: { select: { requests: true } },
+      system: { select: { id: true, code: true, nameAr: true } },
+      subGroup: { select: { id: true, code: true, nameAr: true } },
+      workflow: { select: { id: true, code: true, nameAr: true } },
+    },
     orderBy: { createdAt: "desc" },
   });
 
@@ -37,12 +50,12 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    await ensureEnterpriseSeeded();
     const body = await request.json();
     let code =
       body.code?.trim() ||
       `SRV-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
 
-    // Automatically ensure code uniqueness so admins are never blocked by random code collisions
     const existing = await prisma.service.findUnique({ where: { code } });
     if (existing) {
       code = `${code}-${Math.floor(100 + Math.random() * 899)}`;
@@ -52,6 +65,7 @@ export async function POST(request: NextRequest) {
       data: {
         code,
         name: body.name || "خدمة إلكترونية جديدة",
+        nameEn: body.nameEn || "",
         description: body.description || "",
         overview: body.overview || body.description || "",
         processingMechanism:
@@ -71,10 +85,18 @@ export async function POST(request: NextRequest) {
         ),
         formSchema: JSON.stringify(body.formSchema || []),
         workflowSteps: JSON.stringify(body.workflowSteps || []),
+        systemId: body.systemId || null,
+        subGroupId: body.subGroupId || null,
+        workflowId: body.workflowId || null,
         status: body.status || "PUBLISHED",
         version: 1,
       },
-      include: { _count: { select: { requests: true } } },
+      include: {
+        _count: { select: { requests: true } },
+        system: { select: { id: true, code: true, nameAr: true } },
+        subGroup: { select: { id: true, code: true, nameAr: true } },
+        workflow: { select: { id: true, code: true, nameAr: true } },
+      },
     });
 
     return NextResponse.json(serializeService(created), { status: 201 });
@@ -85,12 +107,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "قاعدة البيانات غير مهيأة بعد. يرجى تنفيذ الأمر: npx prisma db push" },
         { status: 500 }
-      );
-    }
-    if (prismaErr?.code === "P2002") {
-      return NextResponse.json(
-        { error: "رمز الخدمة مستخدم مسبقاً، يرجى تغييره برمز آخر." },
-        { status: 400 }
       );
     }
     return NextResponse.json(

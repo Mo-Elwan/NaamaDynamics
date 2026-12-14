@@ -107,11 +107,20 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
 
   const [activeTab, setActiveTab] = useState<"card" | "form" | "workflow">("card");
   const [connectors, setConnectors] = useState<ConnectorOption[]>([]);
+  const [systems, setSystems] = useState<
+    Array<{
+      id: string;
+      code: string;
+      nameAr: string;
+      subGroups: Array<{ id: string; code: string; nameAr: string }>;
+    }>
+  >([]);
+  const [stateWorkflows, setStateWorkflows] = useState<
+    Array<{ id: string; code: string; nameAr: string; isDefault: boolean }>
+  >([]);
   const [lookupTables, setLookupTables] = useState<
     Array<{ code: string; name: string; parentTableCode?: string | null }>
-  >(
-    LOOKUP_OPTIONS.map((o) => ({ code: o.value, name: o.label }))
-  );
+  >(LOOKUP_OPTIONS.map((o) => ({ code: o.value, name: o.label })));
   const [loading, setLoading] = useState(Boolean(serviceId));
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -120,6 +129,9 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
   // Service Card State
   const [name, setName] = useState("");
   const [code, setCode] = useState(`SRV-${Math.floor(1000 + Math.random() * 9000)}`);
+  const [systemId, setSystemId] = useState<string>("");
+  const [subGroupId, setSubGroupId] = useState<string>("");
+  const [workflowId, setWorkflowId] = useState<string>("");
   const [description, setDescription] = useState("");
   const [overview, setOverview] = useState("");
   const [processingMechanism, setProcessingMechanism] = useState(
@@ -153,14 +165,31 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
       .then((data) => setConnectors(data as ConnectorOption[]))
       .catch(() => {});
 
-    fetch("/api/lookups")
+    fetch("/api/systems")
       .then((r) => r.json())
-      .then((data: { tables?: Array<{ code: string; name: string; parentTableCode?: string | null }> }) => {
-        if (data.tables && data.tables.length > 0) {
-          setLookupTables(data.tables);
+      .then((data) => {
+        if (Array.isArray(data)) setSystems(data);
+      })
+      .catch(() => {});
+
+    fetch("/api/workflows")
+      .then((r) => r.json())
+      .then((data: { workflows?: Array<{ id: string; code: string; nameAr: string; isDefault: boolean }> }) => {
+        if (data.workflows) {
+          setStateWorkflows(data.workflows);
+          if (!serviceId) {
+            const def = data.workflows.find((w) => w.isDefault) || data.workflows[0];
+            if (def) setWorkflowId(def.id);
+          }
         }
       })
       .catch(() => {});
+
+    if (!serviceId && typeof window !== "undefined") {
+      const qs = new URLSearchParams(window.location.search);
+      if (qs.get("systemId")) setSystemId(qs.get("systemId") || "");
+      if (qs.get("subGroupId")) setSubGroupId(qs.get("subGroupId") || "");
+    }
 
     if (serviceId) {
       fetch(`/api/services/${serviceId}`)
@@ -168,6 +197,9 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
         .then((s: ParsedService) => {
           setName(s.name);
           setCode(s.code);
+          setSystemId(s.systemId || "");
+          setSubGroupId(s.subGroupId || "");
+          setWorkflowId(s.workflowId || "");
           setDescription(s.description);
           setOverview(s.overview);
           setProcessingMechanism(s.processingMechanism);
@@ -184,6 +216,20 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
         .finally(() => setLoading(false));
     }
   }, [serviceId]);
+
+  useEffect(() => {
+    const url = systemId
+      ? `/api/lookups?systemId=${encodeURIComponent(systemId)}&includeGeneral=true`
+      : "/api/lookups";
+    fetch(url)
+      .then((r) => r.json())
+      .then((data: { tables?: Array<{ code: string; name: string; parentTableCode?: string | null }> }) => {
+        if (data.tables && data.tables.length > 0) {
+          setLookupTables(data.tables);
+        }
+      })
+      .catch(() => {});
+  }, [systemId]);
 
   const toggleBeneficiary = (type: BeneficiaryType) => {
     setBeneficiaryTypes((prev) =>
@@ -440,6 +486,9 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
         requiredDocs: requiredDocs.filter((d) => d.trim()),
         formSchema,
         workflowSteps,
+        systemId: systemId || null,
+        subGroupId: subGroupId || null,
+        workflowId: workflowId || null,
       };
 
       const res = await fetch(
@@ -691,8 +740,72 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                 </div>
               </div>
 
-              {/* Side Card: Beneficiaries & Status */}
+              {/* Side Card: System Binding, Beneficiaries & Status */}
               <div className="lg:col-span-4 space-y-5">
+                <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+                  <h3 className="font-bold text-[#1B8354] text-sm">
+                    ربط الخدمة بالنظام ومسار العمل
+                  </h3>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      النظام الرئيسي (أنظمة الوزارة)
+                    </label>
+                    <select
+                      value={systemId}
+                      onChange={(e) => {
+                        setSystemId(e.target.value);
+                        setSubGroupId("");
+                      }}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
+                    >
+                      <option value="">-- اختر النظام (مثل أنعام / المياه) --</option>
+                      {systems.map((sys) => (
+                        <option key={sys.id} value={sys.id}>
+                          {sys.nameAr} ({sys.code})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {systemId && (
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        المجموعة الفرعية داخل النظام
+                      </label>
+                      <select
+                        value={subGroupId}
+                        onChange={(e) => setSubGroupId(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"
+                      >
+                        <option value="">-- اختر المجموعة الفرعية --</option>
+                        {(systems.find((s) => s.id === systemId)?.subGroups || []).map((sg) => (
+                          <option key={sg.id} value={sg.id}>
+                            {sg.nameAr}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      مسار العمل المعتمد (State-Machine Workflow)
+                    </label>
+                    <select
+                      value={workflowId}
+                      onChange={(e) => setWorkflowId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
+                    >
+                      <option value="">-- استخدام خطوات المسار المخصصة --</option>
+                      {stateWorkflows.map((wf) => (
+                        <option key={wf.id} value={wf.id}>
+                          {wf.nameAr} ({wf.code})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
                 <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
                   <h3 className="font-bold text-slate-900 text-sm">الفئات المستفيدة *</h3>
                   <div className="space-y-2.5">
@@ -1043,6 +1156,55 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
+                              </div>
+                            </div>
+
+                            {/* Bilingual, SSO Mapping & Hide Question Bar (from السؤال.png) */}
+                            <div className="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center text-[11px]">
+                              <div className="sm:col-span-4">
+                                <input
+                                  dir="ltr"
+                                  value={fld.labelEn || ""}
+                                  onChange={(e) =>
+                                    updateField(stepIdx, secIdx, fldIdx, { labelEn: e.target.value })
+                                  }
+                                  placeholder="عنوان السؤال بالإنجليزية (English Label)"
+                                  className="w-full px-2.5 py-1 rounded border border-slate-200 bg-slate-50 text-left"
+                                />
+                              </div>
+                              <div className="sm:col-span-5">
+                                <select
+                                  value={fld.ssoMapping || ""}
+                                  onChange={(e) =>
+                                    updateField(stepIdx, secIdx, fldIdx, {
+                                      ssoMapping: e.target.value || undefined,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1 rounded border border-slate-200 bg-slate-50"
+                                >
+                                  <option value="">-- ربط بالدخول الموحد (SSO / نفاذ - اختياري) --</option>
+                                  <option value="fullName">اسم مقدم الطلب (SSO: fullName)</option>
+                                  <option value="nationalId">رقم الهوية الوطنية (SSO: nationalId)</option>
+                                  <option value="email">البريد الإلكتروني (SSO: email)</option>
+                                  <option value="phone">رقم الجوال (SSO: phone)</option>
+                                  <option value="orgName">اسم المنشأة (SSO: orgName)</option>
+                                  <option value="crNumber">السجل التجاري (SSO: crNumber)</option>
+                                </select>
+                              </div>
+                              <div className="sm:col-span-3 flex justify-end">
+                                <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-600">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(fld.hidden)}
+                                    onChange={(e) =>
+                                      updateField(stepIdx, secIdx, fldIdx, {
+                                        hidden: e.target.checked,
+                                      })
+                                    }
+                                    className="accent-slate-600"
+                                  />
+                                  <span>إخفاء السؤال</span>
+                                </label>
                               </div>
                             </div>
 

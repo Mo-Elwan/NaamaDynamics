@@ -466,16 +466,24 @@ export default function DynamicServiceApplyPage() {
                 <div className="lg:col-span-8 space-y-4">
                   <h3 className="font-bold text-slate-800 text-sm">{section.title}</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    {section.fields.map((field) => (
-                      <DynamicFieldInput
-                        key={field.id}
-                        field={field}
-                        value={formData[field.key]}
-                        formData={formData}
-                        session={session}
-                        onChange={(val) => handleFieldChange(field.key, val)}
-                      />
-                    ))}
+                    {section.fields
+                      .filter((f) => !f.hidden)
+                      .map((field) => {
+                        const ssoVal =
+                          field.ssoMapping && !formData[field.key]
+                            ? (session as unknown as Record<string, unknown>)[field.ssoMapping]
+                            : undefined;
+                        return (
+                          <DynamicFieldInput
+                            key={field.id}
+                            field={field}
+                            value={formData[field.key] ?? ssoVal ?? ""}
+                            formData={formData}
+                            session={session}
+                            onChange={(val) => handleFieldChange(field.key, val)}
+                          />
+                        );
+                      })}
                   </div>
                 </div>
               </div>

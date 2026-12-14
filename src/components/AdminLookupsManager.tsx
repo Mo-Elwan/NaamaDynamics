@@ -40,12 +40,23 @@ export function AdminLookupsManager() {
 
   // Create new table form
   const [showNewTable, setShowNewTable] = useState(false);
+  const [systems, setSystems] = useState<Array<{ id: string; code: string; nameAr: string }>>([]);
   const [newTable, setNewTable] = useState({
     name: "",
     code: "",
     description: "",
     parentTableCode: "",
+    systemId: "",
   });
+
+  useEffect(() => {
+    fetch("/api/systems")
+      .then((r) => r.json())
+      .then((list) => {
+        if (Array.isArray(list)) setSystems(list);
+      })
+      .catch(() => {});
+  }, []);
 
   // Add new item form
   const [newItem, setNewItem] = useState({
@@ -126,7 +137,7 @@ export function AdminLookupsManager() {
     });
     if (res.ok) {
       const created = (await res.json()) as LookupTableItem;
-      setNewTable({ name: "", code: "", description: "", parentTableCode: "" });
+      setNewTable({ name: "", code: "", description: "", parentTableCode: "", systemId: "" });
       setShowNewTable(false);
       await loadTables(created.code);
     }
@@ -257,6 +268,21 @@ export function AdminLookupsManager() {
                 {tables.map((t) => (
                   <option key={t.code} value={t.code}>
                     {t.name} ({t.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">النظام التابع</label>
+              <select
+                value={newTable.systemId}
+                onChange={(e) => setNewTable({ ...newTable, systemId: e.target.value })}
+                className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+              >
+                <option value="">عام (مشترك لكل الأنظمة)</option>
+                {systems.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nameAr}
                   </option>
                 ))}
               </select>

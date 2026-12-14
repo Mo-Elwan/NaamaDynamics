@@ -51,7 +51,7 @@ export default function ServiceCatalogPage() {
       <section className="bg-[#F0F7F4] border-b border-emerald-100">
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-10">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-            <div className="space-y-3 max-w-2xl">
+            <div className="space-y-3 max-w-3xl">
               <div className="text-xs text-slate-500 flex items-center gap-1.5">
                 <span>الرئيسية</span>
                 <span>›</span>
@@ -59,27 +59,9 @@ export default function ServiceCatalogPage() {
               </div>
               <h1 className="text-3xl font-extrabold text-slate-900">دليل الخدمات الإلكترونية</h1>
               <p className="text-sm text-slate-600 leading-relaxed">
-                تصفح جميع الخدمات الإلكترونية المنشورة ديناميكياً عبر محرك نما. أي خدمة يتم إنشاؤها
-                وتعديل حقولها ومسار إجراءاتها وتكاملاتها من استوديو الأدمن تظهر هنا فوراً بنفس الهوية
-                الموحدة.
+                استعرض جميع الخدمات الإلكترونية المقدمة عبر منصة نما للأفراد وقطاع الأعمال والجهات
+                الحكومية، وقدّم طلبك إلكترونياً بكل يسر وسهولة.
               </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <Link
-                href="/admin/services/new"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-sm font-semibold shadow-xs transition"
-              >
-                <PlusCircle className="w-4 h-4" />
-                إنشاء خدمة ديناميكية جديدة
-              </Link>
-              <Link
-                href="/admin"
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-white border border-slate-300 hover:border-[#1B8354] text-slate-700 text-sm font-semibold transition"
-              >
-                <Sparkles className="w-4 h-4 text-[#1B8354]" />
-                إدارة الخدمات والمسارات
-              </Link>
             </div>
           </div>
 

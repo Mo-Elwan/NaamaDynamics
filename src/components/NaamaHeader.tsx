@@ -9,12 +9,11 @@ import {
   RefreshCw,
   Bell,
   Shield,
-  Briefcase,
-  Sliders,
   FileText,
   Layers,
   Eye,
   Type,
+  Lock,
 } from "lucide-react";
 import { useNafath } from "./NafathContext";
 import { BENEFICIARY_LABELS } from "@/lib/types";
@@ -24,9 +23,7 @@ export function NaamaHeader() {
   const { session, logout, openNafathModal } = useNafath();
 
   const isCatalog = pathname === "/" || pathname.startsWith("/services");
-  const isMyRequests = pathname.startsWith("/my-requests");
-  const isEmployee = pathname.startsWith("/employee");
-  const isAdmin = pathname.startsWith("/admin");
+  const isMyRequests = pathname.startsWith("/my-requests") || pathname.startsWith("/requests");
 
   return (
     <header className="w-full bg-white border-b border-slate-200 sticky top-0 z-40">
@@ -43,14 +40,19 @@ export function NaamaHeader() {
           <div className="flex items-center gap-3 text-slate-500">
             <Eye className="w-3.5 h-3.5" />
             <Type className="w-3.5 h-3.5" />
-            <span className="text-[11px] bg-emerald-100 text-[#1B8354] px-2 py-0.5 rounded font-semibold">
-              نسخة POC ديناميكية
-            </span>
+            <Link
+              href="/admin"
+              className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-[#1B8354] transition"
+              title="الدخول للبوابة الداخلية للموظفين والأدمن"
+            >
+              <Lock className="w-3 h-3" />
+              <span>البوابة الداخلية</span>
+            </Link>
           </div>
         </div>
       </div>
 
-      {/* Row 2: User Utility Bar */}
+      {/* Row 2: Beneficiary Utility Bar (Pure External Portal) */}
       <div className="border-b border-slate-100 bg-white">
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-11 flex items-center justify-between text-xs">
           <div className="flex items-center gap-4">
@@ -69,7 +71,7 @@ export function NaamaHeader() {
             ) : (
               <button
                 onClick={() => openNafathModal()}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#E6F4EC] text-[#1B8354] font-semibold hover:bg-emerald-100 transition"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#E6F4EC] text-[#1B8354] font-semibold hover:bg-emerald-100 transition cursor-pointer"
               >
                 <Shield className="w-3.5 h-3.5" />
                 تسجيل الدخول عبر نفاذ
@@ -83,17 +85,8 @@ export function NaamaHeader() {
               >
                 طلباتي
               </Link>
-              <Link
-                href="/employee"
-                className={`hover:text-[#1B8354] transition ${isEmployee ? "text-[#1B8354] font-bold" : ""}`}
-              >
-                صندوق الموظف
-              </Link>
-              <Link
-                href="/admin"
-                className={`hover:text-[#1B8354] transition ${isAdmin ? "text-[#1B8354] font-bold" : ""}`}
-              >
-                استوديو الأدمن
+              <Link href="/" className="hover:text-[#1B8354] transition">
+                الخدمات المفضلة
               </Link>
             </div>
           </div>
@@ -102,7 +95,7 @@ export function NaamaHeader() {
             <Bell className="w-4 h-4 text-slate-400 hidden sm:block" />
             <button
               onClick={() => openNafathModal()}
-              className="inline-flex items-center gap-1 hover:text-[#1B8354] font-medium transition"
+              className="inline-flex items-center gap-1 hover:text-[#1B8354] font-medium transition cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>تبديل الحساب</span>
@@ -110,7 +103,7 @@ export function NaamaHeader() {
             {session && (
               <button
                 onClick={logout}
-                className="inline-flex items-center gap-1 text-rose-600 hover:text-rose-700 font-medium transition"
+                className="inline-flex items-center gap-1 text-rose-600 hover:text-rose-700 font-medium transition cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>تسجيل الخروج</span>
@@ -120,10 +113,9 @@ export function NaamaHeader() {
         </div>
       </div>
 
-      {/* Row 3: Main Naama Navigation Bar */}
+      {/* Row 3: Main Naama Navigation Bar (Beneficiary Only) */}
       <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2 sm:gap-6 h-full">
-          {/* Naama Brand Emblem */}
           <Link href="/" className="flex items-center gap-2.5 shrink-0">
             <div className="flex items-center gap-1">
               <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">
@@ -138,11 +130,10 @@ export function NaamaHeader() {
             </div>
           </Link>
 
-          {/* Main Nav Links */}
           <nav className="flex items-center h-full text-[13.5px] font-medium">
             <Link
               href="/"
-              className={`h-full px-3.5 flex items-center gap-1.5 transition ${
+              className={`h-full px-4 flex items-center gap-1.5 transition ${
                 isCatalog
                   ? "bg-[#1B8354] text-white font-semibold"
                   : "text-slate-700 hover:text-[#1B8354]"
@@ -154,7 +145,7 @@ export function NaamaHeader() {
 
             <Link
               href="/my-requests"
-              className={`h-full px-3.5 flex items-center gap-1.5 transition ${
+              className={`h-full px-4 flex items-center gap-1.5 transition ${
                 isMyRequests
                   ? "bg-[#1B8354] text-white font-semibold"
                   : "text-slate-700 hover:text-[#1B8354]"
@@ -163,34 +154,9 @@ export function NaamaHeader() {
               <FileText className="w-4 h-4" />
               <span>طلباتي</span>
             </Link>
-
-            <Link
-              href="/employee"
-              className={`h-full px-3.5 flex items-center gap-1.5 transition ${
-                isEmployee
-                  ? "bg-[#1B8354] text-white font-semibold"
-                  : "text-slate-700 hover:text-[#1B8354]"
-              }`}
-            >
-              <Briefcase className="w-4 h-4" />
-              <span>بوابة الموظف</span>
-            </Link>
-
-            <Link
-              href="/admin"
-              className={`h-full px-3.5 flex items-center gap-1.5 transition ${
-                isAdmin
-                  ? "bg-[#1B8354] text-white font-semibold"
-                  : "text-slate-700 hover:text-[#1B8354]"
-              }`}
-            >
-              <Sliders className="w-4 h-4" />
-              <span>استوديو الأدمن</span>
-            </Link>
           </nav>
         </div>
 
-        {/* Left Search Input (visual parity with Naama) */}
         <div className="hidden lg:flex items-center relative w-56">
           <Search className="w-4 h-4 text-slate-400 absolute right-3 pointer-events-none" />
           <input

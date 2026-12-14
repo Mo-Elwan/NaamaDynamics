@@ -11,11 +11,87 @@ export async function POST(
   try {
     const { id } = await context.params;
     const body = await request.json();
-    const { action, comment, actorName, actorRole, updatedFormData } = body;
+    const { action, transitionId, comment, actorName, actorRole, updatedFormData } = body;
 
-    const reqRecord = await prisma.serviceRequest.findUnique({ where: { id } });
+    const reqRecord = await prisma.serviceRequest.findUnique({
+      where: { id },
+      include: {
+        service: {
+          include: {
+            workflow: {
+              include: {
+                stages: {
+                  orderBy: { order: "asc" },
+                  include: { transitions: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
     if (!reqRecord) {
       return NextResponse.json({ error: "الطلب غير موجود" }, { status: 404 });
+    }
+
+    // State-Machine Transition Execution (from Worflow.png rules!)
+    if (action === "TRANSITION" && transitionId) {
+      const transition = await prisma.stageTransition.findUnique({
+        where: { id: transitionId },
+        include: { fromStage: true },
+      });
+      if (!transition) {
+        return NextResponse.json({ error: "قاعدة الانتقال غير موجودة" }, { status: 404 });
+      }
+      if (transition.requiresComment && (!comment || !String(comment).trim())) {
+        return NextResponse.json(
+          { error: `الإجراء "${transition.actionNameAr}" يتطلب كتابة تعليق للمستفيد.` },
+          { status: 400 }
+        );
+      }
+
+      const targetStage = reqRecord.service.workflow?.stages.find(
+        (s) => s.code === transition.toStageCode
+      );
+
+      let nextStatus: string = "IN_PROGRESS";
+      if (transition.toStageCode === "ApprovedCompleted" || (targetStage?.isEnd && transition.actionCode === "APPROVE")) {
+        nextStatus = "COMPLETED";
+      } else if (transition.toStageCode === "RejectedFinal" || transition.actionCode === "REJECT") {
+        nextStatus = "REJECTED";
+      } else if (transition.toStageCode === "ReturnedForUpdate" || transition.actionCode === "RETURN") {
+        nextStatus = "RETURNED_FOR_EDIT";
+      } else if (transition.toStageCode === "TemporarilyOnHold" || transition.actionCode === "HOLD") {
+        nextStatus = "ON_HOLD";
+      }
+
+      await prisma.requestLog.create({
+        data: {
+          requestId: id,
+          stepIndex: transition.fromStage.order,
+          stepName: transition.fromStage.nameAr,
+          stepType: "HUMAN",
+          actorName: actorName || "موظف المعالجة",
+          actorRole: actorRole || "مجموعة موظفين",
+          action: transition.actionCode,
+          comment:
+            comment?.trim() ||
+            `تم تنفيذ الإجراء "${transition.actionNameAr}" والانتقال إلى "${targetStage?.nameAr || transition.toStageNameAr}".`,
+        },
+      });
+
+      const updated = await prisma.serviceRequest.update({
+        where: { id },
+        data: {
+          currentStageCode: targetStage?.code || transition.toStageCode,
+          currentStageName: targetStage?.nameAr || transition.toStageNameAr,
+          status: nextStatus,
+          returnReason: nextStatus === "RETURNED_FOR_EDIT" ? comment || "يرجى استكمال البيانات" : null,
+        },
+        include: { logs: { orderBy: { createdAt: "asc" } } },
+      });
+
+      return NextResponse.json(serializeRequest(updated));
     }
 
     const steps = JSON.parse(reqRecord.workflowSnapshot || "[]") as WorkflowStepDef[];
@@ -100,12 +176,19 @@ export async function POST(
     }
 
     if (action === "RESUBMIT") {
+      const reviewStage = reqRecord.service.workflow?.stages.find(
+        (s) => s.code === "InitialReview" || s.isStart
+      );
+
       await prisma.serviceRequest.update({
         where: { id },
         data: {
           formData: JSON.stringify(updatedFormData || JSON.parse(reqRecord.formData || "{}")),
           status: "IN_PROGRESS",
           returnReason: null,
+          ...(reviewStage
+            ? { currentStageCode: reviewStage.code, currentStageName: reviewStage.nameAr }
+            : {}),
         },
       });
 
@@ -113,7 +196,7 @@ export async function POST(
         data: {
           requestId: id,
           stepIndex: reqRecord.currentStepIndex,
-          stepName: currentStep?.name || "إعادة تقديم الطلب",
+          stepName: currentStep?.name || reqRecord.currentStageName || "إعادة تقديم الطلب",
           stepType: "RESUBMIT",
           actorName: reqRecord.applicantName,
           actorRole: "المستفيد",

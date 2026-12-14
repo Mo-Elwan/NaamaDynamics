@@ -7,10 +7,144 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model MinistrySystem {
+  id             String           @id @default(cuid())
+  code           String           @unique // GENERAL, ANAAM, HASAD, ZIRAIE, LABOR, LANDS, WATER
+  nameAr         String
+  nameEn         String           @default("")
+  description    String           @default("")
+  icon           String           @default("Layers")
+  settings       String           @default("{}") // JSON: defaultSla, requestPrefix, notifications
+  isActive       Boolean          @default(true)
+  sortOrder      Int              @default(0)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  subGroups      SystemSubGroup[]
+  services       Service[]
+  lookupTables   LookupTable[]
+  employeeGroups EmployeeGroup[]
+}
+
+model SystemSubGroup {
+  id        String         @id @default(cuid())
+  systemId  String
+  system    MinistrySystem @relation(fields: [systemId], references: [id], onDelete: Cascade)
+  code      String
+  nameAr    String
+  nameEn    String         @default("")
+  sortOrder Int            @default(0)
+  isActive  Boolean        @default(true)
+  services  Service[]
+
+  @@unique([systemId, code])
+}
+
+model EmployeeGroup {
+  id          String          @id @default(cuid())
+  code        String          @unique // e.g. SYSTEM_ADMIN, ANAAM_LICENSING_REVIEWERS
+  nameAr      String
+  nameEn      String          @default("")
+  scope       String          @default("ALL_BRANCHES") // ALL_BRANCHES | BRANCH | DEPARTMENT
+  systemId    String?
+  system      MinistrySystem? @relation(fields: [systemId], references: [id], onDelete: SetNull)
+  isActive    Boolean         @default(true)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  members     GroupMember[]
+  stageActors StageActor[]
+}
+
+model GroupMember {
+  id          String        @id @default(cuid())
+  groupId     String
+  group       EmployeeGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  username    String
+  displayName String        @default("")
+  isActive    Boolean       @default(true)
+  createdAt   DateTime      @default(now())
+
+  @@unique([groupId, username])
+}
+
+model Workflow {
+  id          String          @id @default(cuid())
+  code        String          @unique // e.g. StandardRequestWorkflow
+  nameAr      String
+  nameEn      String          @default("")
+  description String          @default("")
+  isDefault   Boolean         @default(false)
+  isActive    Boolean         @default(true)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  stages      WorkflowStage[]
+  services    Service[]
+}
+
+model WorkflowStage {
+  id                   String            @id @default(cuid())
+  workflowId           String
+  workflow             Workflow          @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  order                Int               @default(1)
+  code                 String            // e.g. SubmittedNew, TechnicalProcessing
+  nameAr               String
+  nameEn               String            @default("")
+  actorType            String            @default("EMPLOYEE_GROUP") // APPLICANT | EMPLOYEE_GROUP | WSO2
+  statusName           String            @default("")
+  isStart              Boolean           @default(false)
+  isEnd                Boolean           @default(false)
+  allowApplicantCancel Boolean           @default(false)
+  isActive             Boolean           @default(true)
+  wso2ConnectorId      String?
+  wso2EndpointPath     String?
+  wso2RequestTemplate  String?
+  wso2ResponseMapping  String?
+  transitions          StageTransition[]
+  actors               StageActor[]
+
+  @@unique([workflowId, code])
+}
+
+model StageTransition {
+  id              String        @id @default(cuid())
+  fromStageId     String
+  fromStage       WorkflowStage @relation(fields: [fromStageId], references: [id], onDelete: Cascade)
+  order           Int           @default(1)
+  actionCode      String        // APPROVE | RETURN | HOLD | REJECT | CUSTOM
+  actionNameAr    String        // e.g. قبول الطلب, إرجاع لمقدم الطلب, تعليق مؤقت, رفض الطلب
+  actionColor     String        @default("green") // green | amber | slate | red | indigo
+  toStageCode     String
+  toStageNameAr   String        @default("")
+  requiresComment Boolean       @default(false)
+  isActive        Boolean       @default(true)
+}
+
+model StageActor {
+  id      String        @id @default(cuid())
+  stageId String
+  stage   WorkflowStage @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  groupId String
+  group   EmployeeGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([stageId, groupId])
+}
+
+model WorkflowDictItem {
+  id       String  @id @default(cuid())
+  dictType String  // STAGE | ACTION | STATUS
+  code     String
+  nameAr   String
+  nameEn   String  @default("")
+  color    String  @default("green")
+  isActive Boolean @default(true)
+
+  @@unique([dictType, code])
+}
+
 model Service {
   id                  String           @id @default(cuid())
   code                String           @unique
   name                String
+  nameEn              String           @default("")
   description         String
   overview            String
   processingMechanism String
@@ -23,7 +157,13 @@ model Service {
   requiredDocs        String           // JSON array of strings
   terms               String           // JSON array of strings
   formSchema          String           // JSON array of FormStep
-  workflowSteps       String           // JSON array of WorkflowStepDef
+  workflowSteps       String           // Legacy/fallback sequential steps JSON
+  workflowId          String?
+  workflow            Workflow?        @relation(fields: [workflowId], references: [id], onDelete: SetNull)
+  systemId            String?
+  system              MinistrySystem?  @relation(fields: [systemId], references: [id], onDelete: SetNull)
+  subGroupId          String?
+  subGroup            SystemSubGroup?  @relation(fields: [subGroupId], references: [id], onDelete: SetNull)
   status              String           @default("PUBLISHED") // DRAFT | PUBLISHED
   version             Int              @default(1)
   createdAt           DateTime         @default(now())
@@ -54,6 +194,7 @@ model ServiceRequest {
   service             Service      @relation(fields: [serviceId], references: [id], onDelete: Cascade)
   serviceName         String
   serviceVersion      Int          @default(1)
+  systemId            String?
   applicantName       String
   applicantNationalId String
   applicantType       String       // INDIVIDUAL | BUSINESS | GOVERNMENT
@@ -65,10 +206,12 @@ model ServiceRequest {
   termsAcceptedAt     DateTime     @default(now())
   formData            String       @default("{}") // JSON object of field values
   formSchemaSnapshot  String       @default("[]") // JSON array of FormStep
-  workflowSnapshot    String       @default("[]") // JSON array of WorkflowStepDef
+  workflowSnapshot    String       @default("[]") // JSON array of WorkflowStepDef or State-Machine stages
   integrationOutputs  String       @default("{}") // JSON object of WSO2 outputs
   currentStepIndex    Int          @default(0)
-  status              String       @default("IN_PROGRESS") // IN_PROGRESS | RETURNED_FOR_EDIT | INTEGRATION_FAILED | COMPLETED | REJECTED
+  currentStageCode    String?
+  currentStageName    String?
+  status              String       @default("IN_PROGRESS") // IN_PROGRESS | RETURNED_FOR_EDIT | ON_HOLD | INTEGRATION_FAILED | COMPLETED | REJECTED
   returnReason        String?
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
@@ -84,30 +227,31 @@ model RequestLog {
   stepType        String         // SUBMIT | HUMAN | WSO2 | RESUBMIT
   actorName       String
   actorRole       String
-  action          String         // SUBMITTED | APPROVED | REJECTED | RETURNED | RESUBMITTED | WSO2_SUCCESS | WSO2_FAILED
+  action          String         // SUBMITTED | APPROVED | REJECTED | RETURNED | ON_HOLD | RESUBMITTED | WSO2_SUCCESS | WSO2_FAILED
   comment         String?
   payloadSnapshot String?        // JSON string for WSO2 request/response debugging
   createdAt       DateTime       @default(now())
 }
 
 model LookupTable {
-  id              String   @id @default(cuid())
-  code            String   @unique // e.g. "regions", "governorates", "visit_purposes"
+  id              String          @id @default(cuid())
+  code            String          @unique // e.g. "regions", "governorates", "visit_purposes"
   name            String
-  description     String   @default("")
-  parentTableCode String?  // optional parent table code for cascading lookups
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  description     String          @default("")
+  parentTableCode String?         // optional parent table code for cascading lookups
+  systemId        String?
+  system          MinistrySystem? @relation(fields: [systemId], references: [id], onDelete: SetNull)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
 }
 
 model LookupItem {
-  id         String   @id @default(cuid())
-  category   String   // matches LookupTable.code
+  id         String  @id @default(cuid())
+  category   String  // matches LookupTable.code
   code       String
   label      String
-  parentCode String?  // e.g. region code for governorates cascading filter
-  sortOrder  Int      @default(0)
+  parentCode String? // e.g. region code for governorates cascading filter
+  sortOrder  Int     @default(0)
 
   @@unique([category, code])
 }
-
