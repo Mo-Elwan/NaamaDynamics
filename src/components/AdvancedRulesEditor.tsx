@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Plus,
   Trash2,
@@ -13,6 +13,9 @@ import {
   Copy,
   Check,
   Power,
+  Eye,
+  EyeOff,
+  RotateCcw,
 } from "lucide-react";
 import type {
   BeneficiaryType,
@@ -240,6 +243,31 @@ export function AdvancedRulesEditor({
     [rules, simFormData, simApplicantType]
   );
 
+  useEffect(() => {
+    if (!showSimulator) return;
+    const computedEntries = Object.entries(simResult.computedValues);
+    const clearedKeys = Array.from(simResult.clearedFields);
+    if (computedEntries.length === 0 && clearedKeys.length === 0) return;
+
+    setSimFormData((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const [k, v] of computedEntries) {
+        if (String(prev[k] ?? "") !== String(v)) {
+          next[k] = v;
+          changed = true;
+        }
+      }
+      for (const k of clearedKeys) {
+        if (prev[k] !== undefined && prev[k] !== "") {
+          next[k] = "";
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [showSimulator, simResult.computedValues, simResult.clearedFields]);
+
   return (
     <div className="space-y-5 text-xs">
       {/* Header Banner */}
@@ -308,104 +336,303 @@ export function AdvancedRulesEditor({
         </div>
       </div>
 
-      {/* Live Simulator Panel */}
+      {/* Live Simulator Panel (Interactive Live Preview + Detailed Rules Breakdown) */}
       {showSimulator && (
-        <div className="bg-[#F8FAF9] border-2 border-[#1B8354]/30 rounded-xl p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-            <div className="font-extrabold text-slate-900 flex items-center gap-2">
-              <Play className="w-4 h-4 text-[#1B8354]" />
-              <span>محاكي اختبار القواعد المباشر (Live Rule Simulator)</span>
+        <div className="bg-[#F8FAF9] border-2 border-[#1B8354]/40 rounded-xl p-5 space-y-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+            <div className="space-y-0.5">
+              <div className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
+                <Play className="w-4 h-4 text-[#1B8354]" />
+                <span>محاكي اختبار القواعد المباشر (معاينة حية للشاشة)</span>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                جرّب تغيير القيم في النموذج أدناه وشاهد الأقسام والحقول تظهر وتختفي وتتغير إلزاميتها
+                لحظياً كما سيراها المستفيد.
+              </p>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-slate-500 font-semibold">نوع المستفيد:</span>
-              <select
-                value={simApplicantType}
-                onChange={(e) => setSimApplicantType(e.target.value as BeneficiaryType)}
-                className="px-2.5 py-1 rounded border border-slate-300 bg-white font-semibold"
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-600 font-bold">نوع المستفيد:</span>
+                <select
+                  value={simApplicantType}
+                  onChange={(e) => setSimApplicantType(e.target.value as BeneficiaryType)}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold"
+                >
+                  <option value="INDIVIDUAL">أفراد</option>
+                  <option value="BUSINESS">قطاع أعمال / شركات</option>
+                  <option value="GOVERNMENT">جهات حكومية</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSimFormData({});
+                  setSimApplicantType("INDIVIDUAL");
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold cursor-pointer"
               >
-                <option value="INDIVIDUAL">أفراد</option>
-                <option value="BUSINESS">قطاع أعمال / شركات</option>
-                <option value="GOVERNMENT">جهات حكومية</option>
-              </select>
+                <RotateCcw className="w-3.5 h-3.5" />
+                إعادة تعيين
+              </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {/* Test inputs */}
-            <div className="lg:col-span-6 space-y-2.5">
-              <div className="font-bold text-slate-700">أدخل قيماً تجريبية لحقول النموذج:</div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-60 overflow-y-auto pl-1">
-                {allFields.map(({ field }) => (
-                  <div key={field.id} className="bg-white p-2.5 rounded-lg border border-slate-200">
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1 truncate">
-                      {field.label}{" "}
-                      <span className="font-mono text-[10px] text-slate-400">({field.key})</span>
-                    </label>
-                    {field.type === "select" && field.options && field.options.length > 0 ? (
-                      <select
-                        value={String(simFormData[field.key] ?? "")}
-                        onChange={(e) =>
-                          setSimFormData((p) => ({ ...p, [field.key]: e.target.value }))
-                        }
-                        className="w-full px-2 py-1 rounded border border-slate-300 bg-white"
-                      >
-                        <option value="">— اختر —</option>
-                        {field.options.map((opt) => (
-                          <option key={opt} value={opt}>
-                            {opt}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        value={String(simFormData[field.key] ?? "")}
-                        onChange={(e) =>
-                          setSimFormData((p) => ({ ...p, [field.key]: e.target.value }))
-                        }
-                        placeholder="قيمة تجريبية..."
-                        className="w-full px-2 py-1 rounded border border-slate-300"
-                      />
-                    )}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Right 7 cols: Live Interactive Form Preview */}
+            <div className="lg:col-span-7 space-y-4">
+              {/* Live Errors & Warnings */}
+              {simResult.warnings.map((w, i) => (
+                <div
+                  key={`sim-w-${i}`}
+                  className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-semibold flex items-center gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>{w.message}</span>
+                </div>
+              ))}
+              {simResult.errors.map((err, i) => (
+                <div
+                  key={`sim-e-${i}`}
+                  className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-bold flex items-center gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{err.message}</span>
+                </div>
+              ))}
+
+              {formSchema.map((step, sIdx) => {
+                const isStepHidden = simResult.hiddenSteps.has(step.id);
+                if (isStepHidden) {
+                  return (
+                    <div
+                      key={step.id}
+                      className="p-3 rounded-lg border border-dashed border-slate-300 bg-slate-100/70 text-slate-400 flex items-center justify-between"
+                    >
+                      <span className="font-bold">
+                        خطوة {sIdx + 1}: {step.title}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold">
+                        <EyeOff className="w-3.5 h-3.5" />
+                        مخفية بواسطة قاعدة عمل
+                      </span>
+                    </div>
+                  );
+                }
+
+                const visibleSections = step.sections.filter(
+                  (sec) => !simResult.hiddenSections.has(sec.id)
+                );
+
+                return (
+                  <div
+                    key={step.id}
+                    className="bg-white rounded-xl border border-slate-200 overflow-hidden"
+                  >
+                    <div className="px-4 py-2.5 bg-[#0B4F32]/5 border-b border-slate-200 flex items-center justify-between">
+                      <span className="font-extrabold text-[#0B4F32]">
+                        خطوة {sIdx + 1}: {step.title}
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-500">
+                        {visibleSections.length} / {step.sections.length} أقسام ظاهرة
+                      </span>
+                    </div>
+
+                    <div className="p-4 space-y-4">
+                      {visibleSections.length === 0 ? (
+                        <div className="text-center py-4 text-slate-400">
+                          جميع أقسام هذه الخطوة مخفية حالياً حتى يتحقق شرط الإظهار.
+                        </div>
+                      ) : (
+                        visibleSections.map((sec) => {
+                          const visibleFields = sec.fields.filter(
+                            (f) => !f.hidden && !simResult.hiddenFields.has(f.key)
+                          );
+                          return (
+                            <div
+                              key={sec.id}
+                              className="p-3.5 rounded-lg border border-emerald-200/80 bg-[#FAFCFB] space-y-3"
+                            >
+                              <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
+                                <span className="font-bold text-[#1B8354] flex items-center gap-1.5">
+                                  <Eye className="w-3.5 h-3.5" />
+                                  {sec.title}
+                                </span>
+                                {sec.isRepeatable && (
+                                  <span className="px-2 py-0.5 rounded-full bg-[#E6F4EC] text-[#1B8354] text-[10px] font-bold">
+                                    قسم متعدد
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                {visibleFields.map((field) => {
+                                  const isReq =
+                                    simResult.requiredOverrides[field.key] ?? field.required;
+                                  const isDis = simResult.disabledFields.has(field.key);
+                                  const val = simFormData[field.key] ?? "";
+
+                                  return (
+                                    <div key={field.id} className="space-y-1">
+                                      <label className="block text-[11px] font-bold text-slate-700">
+                                        {isReq && <span className="text-rose-500 ml-1">*</span>}
+                                        {field.label}
+                                        {isDis && (
+                                          <span className="mr-1.5 px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[9px]">
+                                            معطّل
+                                          </span>
+                                        )}
+                                      </label>
+
+                                      {field.type === "select" &&
+                                      field.options &&
+                                      field.options.length > 0 ? (
+                                        <select
+                                          disabled={isDis}
+                                          value={String(val)}
+                                          onChange={(e) =>
+                                            setSimFormData((p) => ({
+                                              ...p,
+                                              [field.key]: e.target.value,
+                                            }))
+                                          }
+                                          className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white font-semibold disabled:bg-slate-100 disabled:text-slate-500"
+                                        >
+                                          <option value="">— اختر —</option>
+                                          {field.options.map((opt) => (
+                                            <option key={opt} value={opt}>
+                                              {opt}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      ) : field.type === "checkbox" ? (
+                                        <label className="inline-flex items-center gap-2 pt-1 cursor-pointer">
+                                          <input
+                                            type="checkbox"
+                                            disabled={isDis}
+                                            checked={Boolean(val)}
+                                            onChange={(e) =>
+                                              setSimFormData((p) => ({
+                                                ...p,
+                                                [field.key]: e.target.checked,
+                                              }))
+                                            }
+                                            className="w-4 h-4 accent-[#1B8354]"
+                                          />
+                                          <span className="text-[11px] text-slate-600">نعم</span>
+                                        </label>
+                                      ) : (
+                                        <input
+                                          type={
+                                            field.type === "number"
+                                              ? "number"
+                                              : field.type === "date"
+                                                ? "date"
+                                                : "text"
+                                          }
+                                          disabled={isDis}
+                                          value={String(val)}
+                                          onChange={(e) =>
+                                            setSimFormData((p) => ({
+                                              ...p,
+                                              [field.key]: e.target.value,
+                                            }))
+                                          }
+                                          placeholder={`أدخل ${field.label}...`}
+                                          className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                        />
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
                   </div>
-                ))}
-              </div>
+                );
+              })}
             </div>
 
-            {/* Live evaluation output */}
-            <div className="lg:col-span-6 bg-white rounded-lg border border-slate-200 p-4 space-y-3">
-              <div className="font-bold text-slate-800">نتيجة تقييم المحرك لحظياً:</div>
-              <div className="flex flex-wrap gap-2">
-                <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-[#1B8354] font-bold">
-                  قواعد متحققة: {simResult.matchedRuleIds.length} / {rules.filter((r) => r.enabled).length}
-                </span>
-                <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-bold">
-                  أقسام مخفية: {simResult.hiddenSections.size}
-                </span>
-                <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-bold">
-                  حقول مخفية: {simResult.hiddenFields.size}
+            {/* Left 5 cols: Detailed Live Evaluation Report */}
+            <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-4 space-y-4">
+              <div className="font-extrabold text-slate-900 border-b border-slate-100 pb-2 flex items-center justify-between">
+                <span>تقرير تقييم القواعد لحظياً</span>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#E6F4EC] text-[#1B8354] text-[11px] font-bold">
+                  {simResult.matchedRuleIds.length} / {rules.filter((r) => r.enabled).length} متحققة
                 </span>
               </div>
 
-              {simResult.errors.length > 0 && (
-                <div className="p-2.5 rounded bg-rose-50 border border-rose-200 text-rose-700 space-y-1">
-                  <div className="font-bold">أخطاء منع المتابعة:</div>
-                  {simResult.errors.map((err, i) => (
-                    <div key={i}>• {err.message}</div>
-                  ))}
+              {/* Rule-by-rule status */}
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold text-slate-500">حالة كل قاعدة:</div>
+                {rules.length === 0 ? (
+                  <div className="text-slate-400 text-[11px]">لا توجد قواعد مضافة بعد.</div>
+                ) : (
+                  rules.map((r) => {
+                    const matched = simResult.matchedRuleIds.includes(r.id);
+                    return (
+                      <div
+                        key={r.id}
+                        className={`px-3 py-2 rounded-lg border flex items-center justify-between gap-2 ${
+                          !r.enabled
+                            ? "bg-slate-50 border-slate-200 text-slate-400"
+                            : matched
+                              ? "bg-[#E6F4EC] border-[#1B8354]/40 text-[#0B4F32]"
+                              : "bg-slate-50 border-slate-200 text-slate-600"
+                        }`}
+                      >
+                        <span className="font-bold truncate">{r.name}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                            !r.enabled
+                              ? "bg-slate-200 text-slate-500"
+                              : matched
+                                ? "bg-[#1B8354] text-white"
+                                : "bg-slate-200 text-slate-600"
+                          }`}
+                        >
+                          {!r.enabled ? "معطّلة" : matched ? "✓ متحققة" : "غير متحققة"}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Visible vs Hidden Sections */}
+              {allSections.length > 0 && (
+                <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                  <div className="text-[11px] font-bold text-slate-500">حالة الأقسام حالياً:</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {allSections.map((sec) => {
+                      const hidden = simResult.hiddenSections.has(sec.id);
+                      return (
+                        <span
+                          key={sec.id}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold border ${
+                            hidden
+                              ? "bg-slate-100 border-slate-200 text-slate-400 line-through"
+                              : "bg-emerald-50 border-emerald-200 text-[#0B4F32]"
+                          }`}
+                        >
+                          {hidden ? (
+                            <EyeOff className="w-3 h-3" />
+                          ) : (
+                            <Eye className="w-3 h-3" />
+                          )}
+                          {sec.label.split(" (")[0]}
+                        </span>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
-              {simResult.warnings.length > 0 && (
-                <div className="p-2.5 rounded bg-amber-50 border border-amber-200 text-amber-800 space-y-1">
-                  <div className="font-bold">تنبيهات إرشادية:</div>
-                  {simResult.warnings.map((w, i) => (
-                    <div key={i}>• {w.message}</div>
-                  ))}
-                </div>
-              )}
-
+              {/* Computed Values */}
               {Object.keys(simResult.computedValues).length > 0 && (
-                <div className="p-2.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 space-y-1">
+                <div className="p-2.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 space-y-1">
                   <div className="font-bold">قيم محسوبة تلقائياً:</div>
                   {Object.entries(simResult.computedValues).map(([k, v]) => (
                     <div key={k} className="font-mono">
