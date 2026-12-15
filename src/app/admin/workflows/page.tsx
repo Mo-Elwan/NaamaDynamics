@@ -18,6 +18,8 @@ import {
   Flag,
   PlayCircle,
   Copy,
+  Pencil,
+  Check,
 } from "lucide-react";
 
 interface GroupItem {
@@ -107,6 +109,8 @@ export default function AdminWorkflowsPage() {
   // Add Workflow modal/panel
   const [showNewWf, setShowNewWf] = useState(false);
   const [newWf, setNewWf] = useState({ nameAr: "", description: "" });
+  const [editingWfId, setEditingWfId] = useState<string | null>(null);
+  const [editingWfName, setEditingWfName] = useState<string>("");
 
   // Clone Workflow panel
   const [showCloneWf, setShowCloneWf] = useState(false);
@@ -222,6 +226,31 @@ export default function AdminWorkflowsPage() {
       setShowNewStage(false);
       await loadAll(selectedWf.id, created.id);
     }
+  };
+
+  const handleRenameWorkflow = async (wf: WorkflowItem) => {
+    const trimmed = editingWfName.trim();
+    if (!trimmed) {
+      setEditingWfId(null);
+      return;
+    }
+    const res = await fetch(`/api/workflows/${wf.id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        nameAr: trimmed,
+        nameEn: wf.nameEn || "",
+        description: wf.description || "",
+        isDefault: wf.isDefault,
+        isActive: true,
+      }),
+    });
+    if (!res.ok) {
+      alert("تعذر تعديل مسمى مسار العمل.");
+      return;
+    }
+    setEditingWfId(null);
+    await loadAll(wf.id, selectedStageId);
   };
 
   const handleDeleteWorkflow = async (wf: WorkflowItem) => {
@@ -610,10 +639,12 @@ export default function AdminWorkflowsPage() {
           <div className="flex flex-wrap items-center gap-2">
             {workflows.map((wf) => {
               const active = wf.id === selectedWfId;
+              const isEditing = editingWfId === wf.id;
               return (
                 <div
                   key={wf.id}
                   onClick={() => {
+                    if (isEditing) return;
                     setSelectedWfId(wf.id);
                     setSelectedStageId(wf.stages[0]?.id || "");
                   }}
@@ -623,29 +654,83 @@ export default function AdminWorkflowsPage() {
                       : "bg-white text-slate-700 border-slate-200 hover:border-[#1B8354]"
                   }`}
                 >
-                  <GitBranch className={`w-4 h-4 ${active ? "text-[#4ADE80]" : "text-[#1B8354]"}`} />
-                  <div>
-                    <div className="font-bold text-xs">{wf.nameAr}</div>
-                    <div className={`text-[10px] ${active ? "text-slate-300" : "text-slate-400"}`}>
-                      {wf.stages.length} مراحل • {wf._count?.services || 0} خدمات مرتبطة
-                    </div>
-                  </div>
-                  {!wf.isDefault && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDeleteWorkflow(wf);
-                      }}
-                      title="حذف مسار العمل"
-                      className={`mr-1 p-1.5 rounded-lg transition cursor-pointer ${
-                        active
-                          ? "text-rose-300 hover:bg-rose-500/20 hover:text-rose-200"
-                          : "text-rose-500 hover:bg-rose-50"
-                      }`}
+                  <GitBranch className={`w-4 h-4 shrink-0 ${active ? "text-[#4ADE80]" : "text-[#1B8354]"}`} />
+                  {isEditing ? (
+                    <div
+                      className="flex items-center gap-1.5"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                      <input
+                        autoFocus
+                        value={editingWfName}
+                        onChange={(e) => setEditingWfName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") handleRenameWorkflow(wf);
+                          if (e.key === "Escape") setEditingWfId(null);
+                        }}
+                        className="px-2 py-1 rounded border border-emerald-400 bg-white text-slate-900 text-xs font-bold w-44 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRenameWorkflow(wf)}
+                        title="حفظ المسمى"
+                        className="p-1 rounded bg-[#1B8354] hover:bg-[#146C43] text-white cursor-pointer"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingWfId(null)}
+                        title="إلغاء"
+                        className="p-1 rounded bg-slate-200 hover:bg-slate-300 text-slate-700 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div>
+                        <div className="font-bold text-xs">{wf.nameAr}</div>
+                        <div className={`text-[10px] ${active ? "text-slate-300" : "text-slate-400"}`}>
+                          {wf.stages.length} مراحل • {wf._count?.services || 0} خدمات مرتبطة
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-0.5 mr-1">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingWfId(wf.id);
+                            setEditingWfName(wf.nameAr);
+                          }}
+                          title="تعديل مسمى مسار العمل"
+                          className={`p-1.5 rounded-lg transition cursor-pointer ${
+                            active
+                              ? "text-emerald-200 hover:bg-white/10 hover:text-white"
+                              : "text-slate-500 hover:bg-slate-100 hover:text-[#1B8354]"
+                          }`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        {!wf.isDefault && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteWorkflow(wf);
+                            }}
+                            title="حذف مسار العمل"
+                            className={`p-1.5 rounded-lg transition cursor-pointer ${
+                              active
+                                ? "text-rose-300 hover:bg-rose-500/20 hover:text-rose-200"
+                                : "text-rose-500 hover:bg-rose-50"
+                            }`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </>
                   )}
                 </div>
               );
