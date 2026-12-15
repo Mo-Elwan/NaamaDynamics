@@ -88,8 +88,19 @@ export const DEFAULT_LOOKUP_TABLES = [
   },
 ];
 
+let lookupsSeeded = false;
+
 export async function ensureLookupsSeeded() {
-  const tableCount = await prisma.lookupTable.count();
+  if (lookupsSeeded) return;
+  const [tableCount, itemCount] = await Promise.all([
+    prisma.lookupTable.count(),
+    prisma.lookupItem.count(),
+  ]);
+  if (tableCount > 0 && itemCount > 0) {
+    lookupsSeeded = true;
+    return;
+  }
+
   if (tableCount === 0) {
     for (const tbl of DEFAULT_LOOKUP_TABLES) {
       await prisma.lookupTable.upsert({
@@ -100,8 +111,10 @@ export async function ensureLookupsSeeded() {
     }
   }
 
-  const itemCount = await prisma.lookupItem.count();
-  if (itemCount > 0) return;
+  if (itemCount > 0) {
+    lookupsSeeded = true;
+    return;
+  }
 
   for (const item of DEFAULT_LOOKUP_ITEMS) {
     await prisma.lookupItem.upsert({

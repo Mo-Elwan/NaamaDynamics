@@ -16,11 +16,10 @@ export async function GET(request: NextRequest) {
       ...(status && status !== "ALL" ? { status } : {}),
       ...(applicantType && applicantType !== "ALL" ? { applicantType } : {}),
     },
-    include: { logs: { orderBy: { createdAt: "asc" } } },
     orderBy: { createdAt: "desc" },
   });
 
-  let parsed = requests.map(serializeRequest);
+  let parsed = requests.map((r) => serializeRequest(r));
 
   if (q) {
     parsed = parsed.filter(

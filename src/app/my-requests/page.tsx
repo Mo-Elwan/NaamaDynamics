@@ -12,6 +12,12 @@ export default function MyRequestsPage() {
   const [accountTab, setAccountTab] = useState<"ALL" | BeneficiaryType>("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 250);
+    return () => clearTimeout(t);
+  }, [search]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -21,7 +27,7 @@ export default function MyRequestsPage() {
         const params = new URLSearchParams();
         if (accountTab !== "ALL") params.set("applicantType", accountTab);
         if (statusFilter !== "ALL") params.set("status", statusFilter);
-        if (search.trim()) params.set("q", search.trim());
+        if (debouncedSearch.trim()) params.set("q", debouncedSearch.trim());
         const res = await fetch(`/api/requests?${params.toString()}`, {
           signal: controller.signal,
         });
@@ -34,7 +40,7 @@ export default function MyRequestsPage() {
     }
     load();
     return () => controller.abort();
-  }, [accountTab, statusFilter, search]);
+  }, [accountTab, statusFilter, debouncedSearch]);
 
   return (
     <div>

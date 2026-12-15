@@ -51,10 +51,26 @@ export function AdminSidebarShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!adminSession) return;
+    try {
+      const cached = sessionStorage.getItem("naama_admin_systems_cache");
+      if (cached) {
+        const parsed = JSON.parse(cached) as SidebarSystem[];
+        if (Array.isArray(parsed)) setSystems(parsed);
+      }
+    } catch {
+      // ignore storage error
+    }
     fetch("/api/systems")
       .then((r) => r.json())
       .then((list: SidebarSystem[]) => {
-        if (Array.isArray(list)) setSystems(list);
+        if (Array.isArray(list)) {
+          setSystems(list);
+          try {
+            sessionStorage.setItem("naama_admin_systems_cache", JSON.stringify(list));
+          } catch {
+            // ignore
+          }
+        }
       })
       .catch(() => {});
   }, [adminSession]);

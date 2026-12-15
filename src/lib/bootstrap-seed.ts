@@ -3,14 +3,38 @@ import { ensureLookupsSeeded } from "./lookups-seed";
 import { ensureDemoDataSeeded } from "./demo-seed";
 
 let bootstrapped = false;
+let bootstrapPromise: Promise<void> | null = null;
 
 export async function ensureEnterpriseSeeded() {
   if (bootstrapped) return;
+  if (!bootstrapPromise) {
+    bootstrapPromise = runEnterpriseSeed().finally(() => {
+      bootstrapPromise = null;
+    });
+  }
+  return bootstrapPromise;
+}
+
+async function runEnterpriseSeed() {
+  if (bootstrapped) return;
+
+  // Fast-path: 1 parallel round-trip on cold start when DB is already seeded
+  const [sysCount, lookupCount, complaintsSrv] = await Promise.all([
+    prisma.ministrySystem.count(),
+    prisma.lookupItem.count(),
+    prisma.service.findUnique({
+      where: { code: "GEN-REPORT-05" },
+      select: { id: true },
+    }),
+  ]);
+  if (sysCount > 0 && lookupCount > 0 && complaintsSrv) {
+    bootstrapped = true;
+    return;
+  }
 
   await ensureLookupsSeeded();
 
   // 1. Seed Ministry Systems & SubGroups
-  const sysCount = await prisma.ministrySystem.count();
   if (sysCount === 0) {
     const systemsData = [
       {

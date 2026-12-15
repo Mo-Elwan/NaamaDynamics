@@ -21,6 +21,12 @@ export default function ServiceCatalogPage() {
   const [loading, setLoading] = useState(true);
   const [beneficiary, setBeneficiary] = useState<"ALL" | BeneficiaryType>("ALL");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 250);
+    return () => clearTimeout(t);
+  }, [search]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -29,7 +35,7 @@ export default function ServiceCatalogPage() {
       try {
         const params = new URLSearchParams({ status: "PUBLISHED" });
         if (beneficiary !== "ALL") params.set("beneficiary", beneficiary);
-        if (search.trim()) params.set("q", search.trim());
+        if (debouncedSearch.trim()) params.set("q", debouncedSearch.trim());
         const res = await fetch(`/api/services?${params.toString()}`, {
           signal: controller.signal,
         });
@@ -43,7 +49,7 @@ export default function ServiceCatalogPage() {
     }
     load();
     return () => controller.abort();
-  }, [beneficiary, search]);
+  }, [beneficiary, debouncedSearch]);
 
   return (
     <div>
