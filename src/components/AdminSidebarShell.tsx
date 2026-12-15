@@ -19,7 +19,14 @@ import {
   Folder,
   ExternalLink,
   Settings,
+  LogOut,
 } from "lucide-react";
+import {
+  AdminLoginScreen,
+  AdminSession,
+  clearAdminSession,
+  readAdminSession,
+} from "./AdminAuthGate";
 
 interface SidebarSystem {
   id: string;
@@ -30,22 +37,47 @@ interface SidebarSystem {
 
 export function AdminSidebarShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const [adminSession, setAdminSession] = useState<AdminSession | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [systems, setSystems] = useState<SidebarSystem[]>([]);
   const [expandedSys, setExpandedSys] = useState<Record<string, boolean>>({ ANAAM: true });
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
+    setAdminSession(readAdminSession());
+    setAuthChecked(true);
+  }, []);
+
+  useEffect(() => {
+    if (!adminSession) return;
     fetch("/api/systems")
       .then((r) => r.json())
       .then((list: SidebarSystem[]) => {
         if (Array.isArray(list)) setSystems(list);
       })
       .catch(() => {});
-  }, []);
+  }, [adminSession]);
 
   const toggleSys = (code: string) => {
     setExpandedSys((prev) => ({ ...prev, [code]: !prev[code] }));
   };
+
+  const handleLogout = () => {
+    clearAdminSession();
+    setAdminSession(null);
+  };
+
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen bg-[#F4F6F8] flex items-center justify-center">
+        <div className="w-10 h-10 rounded-full border-4 border-[#0B4F32]/20 border-t-[#0B4F32] animate-spin" />
+      </div>
+    );
+  }
+
+  if (!adminSession) {
+    return <AdminLoginScreen onSuccess={(sess) => setAdminSession(sess)} />;
+  }
 
   return (
     <div className="min-h-screen flex bg-[#F4F6F8] text-slate-800">
@@ -233,7 +265,18 @@ export function AdminSidebarShell({ children }: { children: React.ReactNode }) {
               <div className="w-7 h-7 rounded-full bg-[#E6F4EC] text-[#1B8354] font-bold flex items-center justify-center">
                 م
               </div>
-              <span className="font-semibold text-slate-700 hidden sm:inline">مدير النظام</span>
+              <span className="font-semibold text-slate-700 hidden sm:inline">
+                {adminSession.role}
+              </span>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1 mr-1 px-2.5 py-1.5 rounded-md text-rose-600 hover:bg-rose-50 font-bold transition cursor-pointer"
+                title="تسجيل الخروج"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">خروج</span>
+              </button>
             </div>
           </div>
         </header>
