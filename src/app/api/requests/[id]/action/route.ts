@@ -72,15 +72,27 @@ export async function POST(
       const actionName = transition.actionNameAr || "";
       const targetName = targetStage?.nameAr || transition.toStageNameAr || "";
 
-      const isReturnAction =
+      const isBeneficiaryTarget =
         targetStage?.actorType === "BENEFICIARY" ||
+        targetStage?.actorType === "APPLICANT" ||
         transition.toStageCode === "ReturnedForUpdate" ||
-        actionCodeUpper === "RETURN" ||
-        actionCodeUpper.includes("RETURN") ||
-        actionName.includes("إرجاع") ||
-        actionName.includes("ارجاع") ||
-        targetName.includes("معاد") ||
-        targetName.includes("مُعاد");
+        targetName.includes("للمستفيد") ||
+        targetName.includes("مقدم الطلب");
+
+      const isEmployeeTarget =
+        Boolean(targetStage) &&
+        targetStage?.actorType === "EMPLOYEE_GROUP" &&
+        !isBeneficiaryTarget;
+
+      const isReturnToBeneficiaryAction =
+        isBeneficiaryTarget ||
+        (!isEmployeeTarget &&
+          (actionCodeUpper === "RETURN" ||
+            actionCodeUpper.includes("RETURN") ||
+            actionName.includes("إرجاع") ||
+            actionName.includes("ارجاع") ||
+            targetName.includes("معاد") ||
+            targetName.includes("مُعاد")));
 
       const isRejectAction =
         transition.toStageCode === "RejectedFinal" ||
@@ -101,7 +113,7 @@ export async function POST(
         actionCodeUpper === "COMPLETE";
 
       let nextStatus: string = "IN_PROGRESS";
-      if (isReturnAction) {
+      if (isReturnToBeneficiaryAction) {
         nextStatus = "RETURNED_FOR_EDIT";
       } else if (isRejectAction) {
         nextStatus = "REJECTED";
@@ -110,6 +122,8 @@ export async function POST(
       } else if (isCompleteAction) {
         nextStatus = "COMPLETED";
       }
+
+      const isReturnAction = isReturnToBeneficiaryAction;
 
       let stageFields: StageFormField[] = [];
       try {
