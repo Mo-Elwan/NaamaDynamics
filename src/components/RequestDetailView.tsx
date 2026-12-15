@@ -363,11 +363,21 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 {smStages.length > 0
-                  ? smStages.map((st, idx) => {
+                  ? smStages
+                      .filter(
+                        (st) =>
+                          st.actorType !== "SYSTEM" &&
+                          st.actorType !== "WSO2" &&
+                          !st.nameAr.includes("WSO2") &&
+                          !st.nameAr.includes("التحقق الآلي") &&
+                          !st.nameAr.includes("تكامل")
+                      )
+                      .map((st, idx) => {
                       const isCurrent = reqData.currentStageCode === st.code;
+                      const origIdx = smStages.findIndex((x) => x.code === st.code);
                       const isDone =
                         reqData.status === "COMPLETED" ||
-                        (currentSmIndex > -1 && idx < currentSmIndex && !isCurrent);
+                        (currentSmIndex > -1 && origIdx < currentSmIndex && !isCurrent);
                       return (
                         <div
                           key={st.id}
@@ -387,29 +397,32 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${
                                 st.actorType === "BENEFICIARY"
                                   ? "bg-amber-400/25 text-amber-200"
-                                  : st.actorType === "SYSTEM"
-                                    ? "bg-indigo-500/30 text-indigo-200"
-                                    : "bg-emerald-500/20 text-emerald-200"
+                                  : "bg-emerald-500/20 text-emerald-200"
                               }`}
                             >
-                              {st.actorType === "BENEFICIARY"
-                                ? "المستفيد"
-                                : st.actorType === "SYSTEM"
-                                  ? "نظام"
-                                  : "موظف"}
+                              {st.actorType === "BENEFICIARY" ? "المستفيد" : "موظف"}
                             </span>
                           </div>
                           <div className="font-bold text-sm leading-snug">{st.nameAr}</div>
                         </div>
                       );
                     })
-                  : reqData.workflowSnapshot.map((step, idx) => {
+                  : reqData.workflowSnapshot
+                      .filter(
+                        (step) =>
+                          step.type !== "WSO2" &&
+                          !step.name.includes("WSO2") &&
+                          !step.name.includes("التحقق الآلي") &&
+                          !step.name.includes("تكامل")
+                      )
+                      .map((step, idx) => {
+                      const origIdx = reqData.workflowSnapshot.findIndex((s) => s.id === step.id);
                       const isDone =
-                        reqData.status === "COMPLETED" || idx < reqData.currentStepIndex;
+                        reqData.status === "COMPLETED" || origIdx < reqData.currentStepIndex;
                       const isCurrent =
                         reqData.status !== "COMPLETED" &&
                         reqData.status !== "REJECTED" &&
-                        idx === reqData.currentStepIndex;
+                        origIdx === reqData.currentStepIndex;
                       return (
                         <div
                           key={step.id}
@@ -423,17 +436,10 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
                         >
                           <div className="flex items-center justify-between mb-1.5">
                             <span className="font-bold">المرحلة {idx + 1}</span>
-                            {step.type === "WSO2" ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-500/30 text-indigo-200 text-[10px] font-bold">
-                                <Cpu className="w-3 h-3" />
-                                WSO2
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
-                                <UserCheck className="w-3 h-3" />
-                                موظف
-                              </span>
-                            )}
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
+                              <UserCheck className="w-3 h-3" />
+                              موظف
+                            </span>
                           </div>
                           <div className="font-bold text-sm leading-snug">{step.name}</div>
                           {step.assignedRole && (

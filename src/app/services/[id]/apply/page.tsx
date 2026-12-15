@@ -861,38 +861,42 @@ export default function DynamicServiceApplyPage() {
               </div>
             ))}
 
-            {/* Workflow Preview */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-4">
-                <h2 className="text-base font-bold text-[#1B8354] flex items-center gap-1.5">
-                  <GitBranch className="w-4 h-4" />
-                  مسار معالجة الطلب
-                </h2>
-                <p className="text-xs text-slate-500 mt-1">
-                  المراحل التي سيمر بها الطلب بعد الإرسال
-                </p>
-              </div>
-              <div className="lg:col-span-8 flex flex-wrap items-center gap-2">
-                {service.workflowSteps.map((ws, i) => (
-                  <div
-                    key={ws.id}
-                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border ${
-                      ws.type === "WSO2"
-                        ? "bg-indigo-50 border-indigo-200 text-indigo-800"
-                        : "bg-[#F0F7F4] border-emerald-200 text-[#1B8354]"
-                    }`}
-                  >
-                    <span>{i + 1}.</span>
-                    {ws.type === "WSO2" ? (
-                      <Cpu className="w-3.5 h-3.5" />
-                    ) : (
-                      <UserCheck className="w-3.5 h-3.5" />
-                    )}
-                    <span>{ws.name}</span>
+            {/* Workflow Preview (External Beneficiary — excludes internal WSO2/automated integration steps) */}
+            {(() => {
+              const visibleSteps = service.workflowSteps.filter(
+                (ws) =>
+                  ws.type !== "WSO2" &&
+                  !ws.name.includes("WSO2") &&
+                  !ws.name.includes("التحقق الآلي") &&
+                  !ws.name.includes("تكامل")
+              );
+              if (visibleSteps.length === 0) return null;
+              return (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  <div className="lg:col-span-4">
+                    <h2 className="text-base font-bold text-[#1B8354] flex items-center gap-1.5">
+                      <GitBranch className="w-4 h-4" />
+                      مسار معالجة الطلب
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-1">
+                      المراحل التي سيمر بها الطلب بعد الإرسال
+                    </p>
                   </div>
-                ))}
-              </div>
-            </div>
+                  <div className="lg:col-span-8 flex flex-wrap items-center gap-2">
+                    {visibleSteps.map((ws, i) => (
+                      <div
+                        key={ws.id}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border bg-[#F0F7F4] border-emerald-200 text-[#1B8354]"
+                      >
+                        <span>{i + 1}.</span>
+                        <UserCheck className="w-3.5 h-3.5" />
+                        <span>{ws.name}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
 
