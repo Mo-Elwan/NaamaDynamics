@@ -224,6 +224,26 @@ export default function AdminWorkflowsPage() {
     }
   };
 
+  const handleDeleteWorkflow = async (wf: WorkflowItem) => {
+    if (wf.isDefault) {
+      alert("لا يمكن حذف مسار العمل الافتراضي للنظام.");
+      return;
+    }
+    const linked = wf._count?.services || 0;
+    const msg =
+      linked > 0
+        ? `هل أنت متأكد من حذف مسار العمل "${wf.nameAr}"؟ (يوجد ${linked} خدمات مرتبطة به وسيتم فك ارتباطها تلقائياً)`
+        : `هل أنت متأكد من حذف مسار العمل "${wf.nameAr}" نهائياً بجميع مراحله؟`;
+    if (!confirm(msg)) return;
+    const res = await fetch(`/api/workflows/${wf.id}`, { method: "DELETE" });
+    if (!res.ok) {
+      alert("تعذر حذف مسار العمل.");
+      return;
+    }
+    const remaining = workflows.find((w) => w.id !== wf.id);
+    await loadAll(remaining?.id);
+  };
+
   const handleDeleteStage = async (stageId: string) => {
     if (!confirm("هل أنت متأكد من حذف هذه المرحلة من المسار؟")) return;
     await fetch(`/api/workflows/stages?id=${stageId}`, { method: "DELETE" });
@@ -591,9 +611,8 @@ export default function AdminWorkflowsPage() {
             {workflows.map((wf) => {
               const active = wf.id === selectedWfId;
               return (
-                <button
+                <div
                   key={wf.id}
-                  type="button"
                   onClick={() => {
                     setSelectedWfId(wf.id);
                     setSelectedStageId(wf.stages[0]?.id || "");
@@ -611,7 +630,24 @@ export default function AdminWorkflowsPage() {
                       {wf.stages.length} مراحل • {wf._count?.services || 0} خدمات مرتبطة
                     </div>
                   </div>
-                </button>
+                  {!wf.isDefault && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteWorkflow(wf);
+                      }}
+                      title="حذف مسار العمل"
+                      className={`mr-1 p-1.5 rounded-lg transition cursor-pointer ${
+                        active
+                          ? "text-rose-300 hover:bg-rose-500/20 hover:text-rose-200"
+                          : "text-rose-500 hover:bg-rose-50"
+                      }`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               );
             })}
           </div>
