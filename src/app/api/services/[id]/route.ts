@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { serializeService } from "@/lib/serializers";
 import { packFormSchema, unpackFormSchema } from "@/lib/rules-engine";
+import { buildServiceDiffDetails, recordAuditLog } from "@/lib/audit-logger";
 
 export async function GET(
   _req: NextRequest,
@@ -83,6 +84,18 @@ export async function PUT(
       },
     });
 
+    const details = buildServiceDiffDetails(existing, updated);
+    await recordAuditLog({
+      entityType: "SERVICE",
+      entityId: updated.id,
+      entityName: updated.name,
+      action: "UPDATE",
+      actorName: body.actorName,
+      actorEmail: body.actorEmail,
+      summary: `تعديل الخدمة والنموذج (الإصدار v${updated.version}) — ${details.length} تغيير`,
+      details,
+    });
+
     return NextResponse.json(serializeService(updated));
   } catch (error) {
     console.error("Update service error:", error);
@@ -95,6 +108,17 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
+  const existing = await prisma.service.findUnique({ where: { id } });
   await prisma.service.delete({ where: { id } });
+  if (existing) {
+    await recordAuditLog({
+      entityType: "SERVICE",
+      entityId: existing.id,
+      entityName: existing.name,
+      action: "DELETE",
+      summary: `حذف الخدمة «${existing.name}» (${existing.code}) نهائياً`,
+      details: [`رمز الخدمة المحذوفة: ${existing.code}`, `آخر إصدار: v${existing.version}`],
+    });
+  }
   return NextResponse.json({ deleted: true });
 }

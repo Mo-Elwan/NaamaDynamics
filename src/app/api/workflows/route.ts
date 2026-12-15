@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ensureEnterpriseSeeded } from "@/lib/bootstrap-seed";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 export async function GET() {
   try {
@@ -62,6 +63,15 @@ export async function POST(request: NextRequest) {
         stages: { include: { transitions: true, actors: { include: { group: true } } } },
       },
     });
+    await recordAuditLog({
+      entityType: "WORKFLOW",
+      entityId: created.id,
+      entityName: created.nameAr,
+      action: "CREATE",
+      summary: `إنشاء مسار عمل جديد «${created.nameAr}» (${created.code})`,
+      details: [`رمز المسار: ${created.code}`],
+    });
+
     return NextResponse.json(created, { status: 201 });
   } catch (err) {
     console.error("POST /api/workflows error:", err);

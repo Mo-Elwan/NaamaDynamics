@@ -255,3 +255,16 @@ model LookupItem {
 
   @@unique([category, code])
 }
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  entityType String   // SERVICE | WORKFLOW
+  entityId   String
+  entityName String
+  action     String   // CREATE | UPDATE | DELETE
+  actorName  String   @default("محمد عبدالرحيم علوان")
+  actorEmail String   @default("melwan@mewa.gov.sa")
+  summary    String
+  details    String   @default("[]") // JSON array of detailed Arabic change lines
+  createdAt  DateTime @default(now())
+}

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { serializeService } from "@/lib/serializers";
 import { ensureEnterpriseSeeded } from "@/lib/bootstrap-seed";
 import { packFormSchema } from "@/lib/rules-engine";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 export async function GET(request: NextRequest) {
   await ensureEnterpriseSeeded();
@@ -98,6 +99,23 @@ export async function POST(request: NextRequest) {
         subGroup: { select: { id: true, code: true, nameAr: true } },
         workflow: { select: { id: true, code: true, nameAr: true } },
       },
+    });
+
+    const stepCount = Array.isArray(body.formSchema) ? body.formSchema.length : 0;
+    const ruleCount = Array.isArray(body.businessRules) ? body.businessRules.length : 0;
+    await recordAuditLog({
+      entityType: "SERVICE",
+      entityId: created.id,
+      entityName: created.name,
+      action: "CREATE",
+      actorName: body.actorName,
+      actorEmail: body.actorEmail,
+      summary: `إنشاء خدمة ونموذج جديد «${created.name}» (${created.code})`,
+      details: [
+        `رمز الخدمة: ${created.code}`,
+        `حالة النشر: ${created.status === "PUBLISHED" ? "منشورة" : "مسودة"}`,
+        `عدد خطوات النموذج: ${stepCount} • عدد قواعد الأعمال: ${ruleCount}`,
+      ],
     });
 
     return NextResponse.json(serializeService(created), { status: 201 });

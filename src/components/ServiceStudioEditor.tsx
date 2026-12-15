@@ -22,6 +22,7 @@ import {
   Database,
   Plug,
   Sparkles,
+  History,
 } from "lucide-react";
 import type {
   BeneficiaryType,
@@ -37,6 +38,7 @@ import { BENEFICIARY_LABELS } from "@/lib/types";
 import { TEXT_VALIDATION_PRESETS } from "@/lib/validation-presets";
 import { CopyFormModal } from "./CopyFormModal";
 import { AdvancedRulesEditor } from "./AdvancedRulesEditor";
+import { readAdminSession } from "./AdminAuthGate";
 
 interface ConnectorOption {
   id: string;
@@ -522,6 +524,8 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
         systemId: systemId || null,
         subGroupId: subGroupId || null,
         workflowId: workflowId || null,
+        actorName: readAdminSession()?.displayName || "محمد عبدالرحيم علوان",
+        actorEmail: "melwan@mewa.gov.sa",
       };
 
       const res = await fetch(
@@ -587,13 +591,22 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
 
           <div className="flex flex-wrap items-center gap-2.5">
             {(savedNotice || activeServiceId) && (
-              <Link
-                href={`/services/${savedNotice || activeServiceId}`}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                معاينة في بوابة نما
-              </Link>
+              <>
+                <Link
+                  href={`/admin/audit-logs?entityId=${savedNotice || activeServiceId}`}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-emerald-200 text-xs font-semibold transition"
+                >
+                  <History className="w-3.5 h-3.5" />
+                  سجل التعديلات
+                </Link>
+                <Link
+                  href={`/services/${savedNotice || activeServiceId}`}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  معاينة في بوابة نما
+                </Link>
+              </>
             )}
             <button
               type="button"

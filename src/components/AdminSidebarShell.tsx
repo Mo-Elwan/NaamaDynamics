@@ -20,6 +20,7 @@ import {
   ExternalLink,
   Settings,
   LogOut,
+  History,
 } from "lucide-react";
 import {
   AdminLoginScreen,
@@ -219,6 +220,7 @@ export function AdminSidebarShell({ children }: { children: React.ReactNode }) {
             { href: "/admin/permissions", label: "المجموعات والصلاحيات", icon: ShieldCheck },
             { href: "/admin/lookups", label: "جداول الـ Lookups", icon: Database },
             { href: "/admin/integrations", label: "بوابة تكاملات WSO2", icon: Plug },
+            { href: "/admin/audit-logs", label: "سجل التدقيق والتعديلات", icon: History },
           ].map((item) => {
             const Icon = item.icon;
             const active = pathname.startsWith(item.href);
