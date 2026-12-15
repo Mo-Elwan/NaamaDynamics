@@ -26,6 +26,7 @@ import {
 import type { ParsedRequest, StageFormField } from "@/lib/types";
 import { BENEFICIARY_LABELS, REQUEST_STATUS_META } from "@/lib/types";
 import { evaluateBusinessRules } from "@/lib/rules-engine";
+import { isForwardWorkflowStage } from "@/lib/workflow-utils";
 import { MapValueDisplay } from "@/components/MapValueDisplay";
 
 const MapPickerField = dynamic(() => import("@/components/MapPickerField"), {
@@ -211,6 +212,7 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
   }
 
   const smStages = reqData.stateMachineStages || [];
+  const forwardSmStages = smStages.filter((st) => isForwardWorkflowStage(st));
   const currentSmStage = reqData.currentStageCode
     ? smStages.find((s) => s.code === reqData.currentStageCode)
     : null;
@@ -220,8 +222,8 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
   const statusMeta = REQUEST_STATUS_META[effectiveStatusKey] || REQUEST_STATUS_META.IN_PROGRESS;
   const currentStep = reqData.workflowSnapshot[reqData.currentStepIndex];
   const integrationEntries = Object.entries(reqData.integrationOutputs || {});
-  const currentSmIndex = currentSmStage
-    ? smStages.findIndex((s) => s.code === currentSmStage.code)
+  const currentForwardIndex = currentSmStage
+    ? forwardSmStages.findIndex((s) => s.code === currentSmStage.code)
     : -1;
 
   return (
@@ -305,12 +307,12 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
                 مسار معالجة الطلب (Workflow Snapshot v{reqData.serviceVersion}):
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {smStages.length > 0
-                  ? smStages.map((st, idx) => {
+                {forwardSmStages.length > 0
+                  ? forwardSmStages.map((st, idx) => {
                       const isCurrent = reqData.currentStageCode === st.code;
                       const isDone =
                         reqData.status === "COMPLETED" ||
-                        (currentSmIndex > -1 && idx < currentSmIndex && !isCurrent);
+                        (currentForwardIndex > -1 && idx < currentForwardIndex && !isCurrent);
                       return (
                         <div
                           key={st.id}
@@ -428,8 +430,8 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
                 تسلسل مراحل المعالجة في محرك سير العمل (Workflow Snapshot v{reqData.serviceVersion}):
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {smStages.length > 0
-                  ? smStages
+                {forwardSmStages.length > 0
+                  ? forwardSmStages
                       .filter(
                         (st) =>
                           st.actorType !== "SYSTEM" &&
@@ -440,10 +442,10 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
                       )
                       .map((st, idx) => {
                       const isCurrent = reqData.currentStageCode === st.code;
-                      const origIdx = smStages.findIndex((x) => x.code === st.code);
+                      const origIdx = forwardSmStages.findIndex((x) => x.code === st.code);
                       const isDone =
                         reqData.status === "COMPLETED" ||
-                        (currentSmIndex > -1 && origIdx < currentSmIndex && !isCurrent);
+                        (currentForwardIndex > -1 && origIdx < currentForwardIndex && !isCurrent);
                       return (
                         <div
                           key={st.id}

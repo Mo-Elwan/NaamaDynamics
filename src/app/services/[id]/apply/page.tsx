@@ -971,7 +971,13 @@ export default function DynamicServiceApplyPage() {
                   ws.type !== "WSO2" &&
                   !ws.name.includes("WSO2") &&
                   !ws.name.includes("التحقق الآلي") &&
-                  !ws.name.includes("تكامل")
+                  !ws.name.includes("تكامل") &&
+                  !ws.name.includes("معاد") &&
+                  !ws.name.includes("مُعاد") &&
+                  !ws.name.includes("إرجاع") &&
+                  !ws.name.includes("ارجاع") &&
+                  !ws.name.includes("معلق") &&
+                  !ws.name.includes("مرفوض")
               );
               if (visibleSteps.length === 0) return null;
               return (

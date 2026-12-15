@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 
 import StageFormBuilder from "@/components/StageFormBuilder";
+import { isForwardWorkflowStage } from "@/lib/workflow-utils";
 
 interface GroupItem {
   id: string;
@@ -747,40 +748,45 @@ export default function AdminWorkflowsPage() {
                 نظرة سريعة على تسلسل المراحل (اضغط على أي مرحلة لتعديلها):
               </div>
               <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                {selectedWf.stages.map((st, idx) => {
-                  const active = st.id === selectedStageId;
-                  return (
-                    <React.Fragment key={st.id}>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedStageId(st.id)}
-                        className={`shrink-0 px-3.5 py-2 rounded-lg border text-right transition cursor-pointer flex items-center gap-2 ${
-                          active
-                            ? "bg-[#F0F7F4] border-[#1B8354] ring-1 ring-[#1B8354] text-[#146C43]"
-                            : st.isEnd
-                              ? "bg-slate-50 border-slate-300 text-slate-700 hover:border-slate-400"
-                              : "bg-white border-slate-200 text-slate-700 hover:border-[#1B8354]"
-                        }`}
-                      >
-                        <span
-                          className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 ${
+                {(() => {
+                  const forwardStages = selectedWf.stages.filter((st) =>
+                    isForwardWorkflowStage(st)
+                  );
+                  return forwardStages.map((st, idx) => {
+                    const active = st.id === selectedStageId;
+                    return (
+                      <React.Fragment key={st.id}>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedStageId(st.id)}
+                          className={`shrink-0 px-3.5 py-2 rounded-lg border text-right transition cursor-pointer flex items-center gap-2 ${
                             active
-                              ? "bg-[#1B8354] text-white"
+                              ? "bg-[#F0F7F4] border-[#1B8354] ring-1 ring-[#1B8354] text-[#146C43]"
                               : st.isEnd
-                                ? "bg-slate-700 text-white"
-                                : "bg-slate-200 text-slate-700"
+                                ? "bg-slate-50 border-slate-300 text-slate-700 hover:border-slate-400"
+                                : "bg-white border-slate-200 text-slate-700 hover:border-[#1B8354]"
                           }`}
                         >
-                          {idx + 1}
-                        </span>
-                        <span className="font-bold whitespace-nowrap">{st.nameAr}</span>
-                      </button>
-                      {idx < selectedWf.stages.length - 1 && (
-                        <ArrowLeft className="w-4 h-4 text-slate-300 shrink-0" />
-                      )}
-                    </React.Fragment>
-                  );
-                })}
+                          <span
+                            className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 ${
+                              active
+                                ? "bg-[#1B8354] text-white"
+                                : st.isEnd
+                                  ? "bg-slate-700 text-white"
+                                  : "bg-slate-200 text-slate-700"
+                            }`}
+                          >
+                            {idx + 1}
+                          </span>
+                          <span className="font-bold whitespace-nowrap">{st.nameAr}</span>
+                        </button>
+                        {idx < forwardStages.length - 1 && (
+                          <ArrowLeft className="w-4 h-4 text-slate-300 shrink-0" />
+                        )}
+                      </React.Fragment>
+                    );
+                  });
+                })()}
               </div>
             </div>
           )}

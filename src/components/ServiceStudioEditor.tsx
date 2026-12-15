@@ -36,6 +36,7 @@ import type {
 } from "@/lib/types";
 import { BENEFICIARY_LABELS } from "@/lib/types";
 import { TEXT_VALIDATION_PRESETS } from "@/lib/validation-presets";
+import { isForwardWorkflowStage } from "@/lib/workflow-utils";
 import { CopyFormModal } from "./CopyFormModal";
 import { AdvancedRulesEditor } from "./AdvancedRulesEditor";
 import { readAdminSession } from "./AdminAuthGate";
@@ -1789,43 +1790,59 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                           {selectedWf.nameAr}
                         </h3>
                       </div>
-                      <span className="px-3 py-1 rounded-full bg-white border border-emerald-200 text-[#1B8354] font-bold">
-                        {selectedWf.stages.length} مراحل
-                      </span>
+                      {(() => {
+                        const forwardStages = selectedWf.stages.filter((st) =>
+                          isForwardWorkflowStage(st)
+                        );
+                        return (
+                          <>
+                            <span className="px-3 py-1 rounded-full bg-white border border-emerald-200 text-[#1B8354] font-bold">
+                              {forwardStages.length} مراحل
+                            </span>
+                          </>
+                        );
+                      })()}
                     </div>
 
                     <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                      {selectedWf.stages.map((st, i) => (
-                        <React.Fragment key={st.id}>
-                          <div
-                            className={`shrink-0 px-3.5 py-2 rounded-lg border bg-white flex items-center gap-2 ${
-                              st.isEnd ? "border-slate-400" : "border-emerald-200"
-                            }`}
-                          >
-                            <span
-                              className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
-                                st.isEnd
-                                  ? "bg-slate-800 text-white"
-                                  : "bg-[#1B8354] text-white"
+                      {(() => {
+                        const forwardStages = selectedWf.stages.filter((st) =>
+                          isForwardWorkflowStage(st)
+                        );
+                        return forwardStages.map((st, i) => (
+                          <React.Fragment key={st.id}>
+                            <div
+                              className={`shrink-0 px-3.5 py-2 rounded-lg border bg-white flex items-center gap-2 ${
+                                st.isEnd ? "border-slate-400" : "border-emerald-200"
                               }`}
                             >
-                              {i + 1}
-                            </span>
-                            <span className="font-bold text-slate-800 whitespace-nowrap">
-                              {st.nameAr}
-                            </span>
-                          </div>
-                          {i < selectedWf.stages.length - 1 && (
-                            <ArrowLeft className="w-4 h-4 text-emerald-500 shrink-0" />
-                          )}
-                        </React.Fragment>
-                      ))}
+                              <span
+                                className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                                  st.isEnd
+                                    ? "bg-slate-800 text-white"
+                                    : "bg-[#1B8354] text-white"
+                                }`}
+                              >
+                                {i + 1}
+                              </span>
+                              <span className="font-bold text-slate-800 whitespace-nowrap">
+                                {st.nameAr}
+                              </span>
+                            </div>
+                            {i < forwardStages.length - 1 && (
+                              <ArrowLeft className="w-4 h-4 text-emerald-500 shrink-0" />
+                            )}
+                          </React.Fragment>
+                        ));
+                      })()}
                     </div>
                   </div>
 
                   {/* Detailed Read-Only Stage Cards */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {selectedWf.stages.map((st, i) => (
+                    {selectedWf.stages
+                      .filter((st) => isForwardWorkflowStage(st))
+                      .map((st, i) => (
                       <div
                         key={st.id}
                         className="bg-white rounded-xl border border-slate-200 p-5 space-y-3"

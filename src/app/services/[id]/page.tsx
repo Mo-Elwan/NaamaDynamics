@@ -184,7 +184,17 @@ export default function ServiceCardDetailPage() {
                       تسلسل معالجة الطلب في محرك سير العمل (Workflow)
                     </h3>
                     <div className="space-y-3">
-                      {service.workflowSteps.map((step, index) => (
+                      {service.workflowSteps
+                        .filter(
+                          (step) =>
+                            step.type !== "WSO2" &&
+                            !step.name.includes("WSO2") &&
+                            !step.name.includes("التحقق الآلي") &&
+                            !step.name.includes("معاد") &&
+                            !step.name.includes("إرجاع") &&
+                            !step.name.includes("مرفوض")
+                        )
+                        .map((step, index) => (
                         <div
                           key={step.id}
                           className="flex items-start gap-3.5 p-4 rounded-lg border border-slate-200 bg-white"
