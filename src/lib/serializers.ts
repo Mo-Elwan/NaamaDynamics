@@ -1,5 +1,6 @@
 import type { Service, ServiceRequest, RequestLog } from "@prisma/client";
 import type { ParsedRequest, ParsedService } from "./types";
+import { unpackFormSchema } from "./rules-engine";
 
 function safeParse<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
@@ -18,6 +19,7 @@ export function serializeService(
     workflow?: { id: string; code: string; nameAr: string } | null;
   }
 ): ParsedService {
+  const unpackedForm = unpackFormSchema(s.formSchema);
   return {
     id: s.id,
     code: s.code,
@@ -34,7 +36,8 @@ export function serializeService(
     launchDate: s.launchDate,
     requiredDocs: safeParse(s.requiredDocs, []),
     terms: safeParse(s.terms, []),
-    formSchema: safeParse(s.formSchema, []),
+    formSchema: unpackedForm.steps,
+    businessRules: unpackedForm.businessRules,
     workflowSteps: safeParse(s.workflowSteps, []),
     systemId: s.systemId,
     subGroupId: s.subGroupId,
@@ -53,6 +56,7 @@ export function serializeService(
 export function serializeRequest(
   r: ServiceRequest & { logs?: RequestLog[] }
 ): ParsedRequest {
+  const unpackedSnapshot = unpackFormSchema(r.formSchemaSnapshot);
   return {
     id: r.id,
     requestNumber: r.requestNumber,
@@ -70,7 +74,8 @@ export function serializeRequest(
     applicantAddress: r.applicantAddress,
     termsAcceptedAt: r.termsAcceptedAt.toISOString(),
     formData: safeParse(r.formData, {}),
-    formSchemaSnapshot: safeParse(r.formSchemaSnapshot, []),
+    formSchemaSnapshot: unpackedSnapshot.steps,
+    businessRulesSnapshot: unpackedSnapshot.businessRules,
     workflowSnapshot: safeParse(r.workflowSnapshot, []),
     integrationOutputs: safeParse(r.integrationOutputs, {}),
     currentStepIndex: r.currentStepIndex,

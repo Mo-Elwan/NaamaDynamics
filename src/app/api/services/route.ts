@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { serializeService } from "@/lib/serializers";
 import { ensureEnterpriseSeeded } from "@/lib/bootstrap-seed";
+import { packFormSchema } from "@/lib/rules-engine";
 
 export async function GET(request: NextRequest) {
   await ensureEnterpriseSeeded();
@@ -83,7 +84,7 @@ export async function POST(request: NextRequest) {
             ? body.terms
             : ["أتعهد بصحة جميع البيانات والمستندات المدخلة في هذا الطلب."]
         ),
-        formSchema: JSON.stringify(body.formSchema || []),
+        formSchema: packFormSchema(body.formSchema || [], body.businessRules || []),
         workflowSteps: JSON.stringify(body.workflowSteps || []),
         systemId: body.systemId || null,
         subGroupId: body.subGroupId || null,

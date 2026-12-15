@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { serializeService } from "@/lib/serializers";
+import { packFormSchema, unpackFormSchema } from "@/lib/rules-engine";
 
 export async function GET(
   _req: NextRequest,
@@ -58,9 +59,13 @@ export async function PUT(
           ? JSON.stringify(body.requiredDocs)
           : existing.requiredDocs,
         terms: body.terms ? JSON.stringify(body.terms) : existing.terms,
-        formSchema: body.formSchema
-          ? JSON.stringify(body.formSchema)
-          : existing.formSchema,
+        formSchema:
+          body.formSchema || body.businessRules
+            ? packFormSchema(
+                body.formSchema ?? unpackFormSchema(existing.formSchema).steps,
+                body.businessRules ?? unpackFormSchema(existing.formSchema).businessRules
+              )
+            : existing.formSchema,
         workflowSteps: body.workflowSteps
           ? JSON.stringify(body.workflowSteps)
           : existing.workflowSteps,

@@ -21,9 +21,11 @@ import {
   Copy,
   Database,
   Plug,
+  Sparkles,
 } from "lucide-react";
 import type {
   BeneficiaryType,
+  BusinessRule,
   FieldType,
   FormField,
   FormSection,
@@ -34,6 +36,7 @@ import type {
 import { BENEFICIARY_LABELS } from "@/lib/types";
 import { TEXT_VALIDATION_PRESETS } from "@/lib/validation-presets";
 import { CopyFormModal } from "./CopyFormModal";
+import { AdvancedRulesEditor } from "./AdvancedRulesEditor";
 
 interface ConnectorOption {
   id: string;
@@ -106,7 +109,7 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
   const [activeServiceId, setActiveServiceId] = useState<string | undefined>(serviceId);
   const isEdit = Boolean(activeServiceId);
 
-  const [activeTab, setActiveTab] = useState<"card" | "form" | "workflow">("card");
+  const [activeTab, setActiveTab] = useState<"card" | "form" | "rules" | "workflow">("card");
   const [connectors, setConnectors] = useState<ConnectorOption[]>([]);
   const [systems, setSystems] = useState<
     Array<{
@@ -178,8 +181,9 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
     "صورة الهوية الوطنية أو السجل التجاري ساري المفعول",
   ]);
 
-  // Dynamic Form Schema State
+  // Dynamic Form Schema & Advanced Business Rules State
   const [formSchema, setFormSchema] = useState<FormStep[]>(DEFAULT_FORM_SCHEMA);
+  const [businessRules, setBusinessRules] = useState<BusinessRule[]>([]);
 
   // Dynamic Sequential Workflow State
   const [workflowSteps, setWorkflowSteps] = useState<WorkflowStepDef[]>(DEFAULT_WORKFLOW);
@@ -238,6 +242,7 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
           setTerms(s.terms);
           setRequiredDocs(s.requiredDocs);
           setFormSchema(s.formSchema.length > 0 ? s.formSchema : DEFAULT_FORM_SCHEMA);
+          setBusinessRules(Array.isArray(s.businessRules) ? s.businessRules : []);
           setWorkflowSteps(s.workflowSteps.length > 0 ? s.workflowSteps : DEFAULT_WORKFLOW);
         })
         .finally(() => setLoading(false));
@@ -480,7 +485,7 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
     setWorkflowSteps((prev) => prev.filter((_, i) => i !== idx));
   };
 
-  const handleSave = async (nextTab?: "card" | "form" | "workflow") => {
+  const handleSave = async (nextTab?: "card" | "form" | "rules" | "workflow") => {
     if (!name.trim()) {
       alert("يرجى إدخال اسم الخدمة أولاً.");
       setActiveTab("card");
@@ -512,6 +517,7 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
         terms: terms.filter((t) => t.trim()),
         requiredDocs: requiredDocs.filter((d) => d.trim()),
         formSchema,
+        businessRules,
         workflowSteps,
         systemId: systemId || null,
         subGroupId: subGroupId || null,
@@ -611,8 +617,13 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
               icon: Layers,
             },
             {
+              key: "rules",
+              label: `3. المحرر المتقدم - قواعد الأعمال (${businessRules.length})`,
+              icon: Sparkles,
+            },
+            {
               key: "workflow",
-              label: `3. مصمم مسار العمل وتكامل WSO2 (${workflowSteps.length} مراحل)`,
+              label: `4. مسار العمل وتكامل WSO2`,
               icon: GitBranch,
             },
           ].map((t) => {
@@ -1652,18 +1663,52 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
               <button
                 type="button"
                 disabled={saving}
-                onClick={() => handleSave("workflow")}
+                onClick={() => handleSave("rules")}
                 className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-xs font-bold shadow-xs transition cursor-pointer"
               >
                 <Save className="w-4 h-4" />
-                <span>{saving ? "جاري الحفظ..." : "حفظ والانتقال للتالي (مصمم مسار العمل)"}</span>
+                <span>{saving ? "جاري الحفظ..." : "حفظ والانتقال للتالي (المحرر المتقدم)"}</span>
                 <ArrowLeft className="w-4 h-4" />
               </button>
             </div>
           </div>
         )}
 
-        {/* TAB 3: SELECT & PREVIEW APPROVED WORKFLOW (READ-ONLY) */}
+        {/* TAB 3: ADVANCED BUSINESS RULES EDITOR */}
+        {activeTab === "rules" && (
+          <div className="space-y-6">
+            <AdvancedRulesEditor
+              formSchema={formSchema}
+              rules={businessRules}
+              onChange={setBusinessRules}
+            />
+
+            {/* Tab 3 Footer: Prev + Save & Next */}
+            <div className="pt-5 border-t border-slate-200 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setActiveTab("form")}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+              >
+                <ArrowRight className="w-4 h-4" />
+                <span>السابق (مصمم النموذج)</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => handleSave("workflow")}
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-xs font-bold shadow-xs transition cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                <span>{saving ? "جاري الحفظ..." : "حفظ والانتقال للتالي (مسار العمل)"}</span>
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: SELECT & PREVIEW APPROVED WORKFLOW (READ-ONLY) */}
         {activeTab === "workflow" && (() => {
           const selectedWf = stateWorkflows.find((w) => w.id === workflowId);
           const colorCls: Record<string, string> = {

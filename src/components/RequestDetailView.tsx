@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import type { ParsedRequest } from "@/lib/types";
 import { BENEFICIARY_LABELS, REQUEST_STATUS_META } from "@/lib/types";
+import { evaluateBusinessRules } from "@/lib/rules-engine";
 import { MapValueDisplay } from "@/components/MapValueDisplay";
 
 interface ActiveTransition {
@@ -668,121 +669,142 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
               <h2 className="text-sm font-bold text-slate-900">البيانات المدخلة في الطلب</h2>
             </div>
             <div className="p-5 space-y-6 text-xs">
-              {reqData.formSchemaSnapshot.map((fStep) => (
-                <div key={fStep.id} className="space-y-3">
-                  <h3 className="font-bold text-[#1B8354] border-b border-slate-100 pb-1.5">
-                    {fStep.title}
-                  </h3>
-                  {fStep.sections.map((sec) => {
-                    if (sec.isRepeatable) {
-                      const rows = Array.isArray(reqData.formData[sec.id])
-                        ? (reqData.formData[sec.id] as Array<Record<string, unknown>>)
-                        : [];
-                      return (
-                        <div key={sec.id} className="space-y-2">
-                          <div className="font-bold text-slate-800 flex items-center justify-between">
-                            <span>{sec.title}</span>
-                            <span className="text-[11px] text-[#1B8354]">({rows.length} سجلات)</span>
-                          </div>
-                          <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                            <table className="w-full text-right text-xs">
-                              <thead className="bg-[#F4F6F5] border-b border-slate-200 text-slate-600">
-                                <tr>
-                                  <th className="py-2 px-3 font-bold">#</th>
-                                  {sec.fields.map((fld) => (
-                                    <th key={fld.id} className="py-2 px-3 font-bold">
-                                      {fld.label}
-                                    </th>
-                                  ))}
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-slate-100">
-                                {rows.length === 0 ? (
-                                  <tr>
-                                    <td
-                                      colSpan={sec.fields.length + 1}
-                                      className="py-4 text-center text-slate-400"
-                                    >
-                                      لا توجد سجلات مضافة
-                                    </td>
-                                  </tr>
-                                ) : (
-                                  rows.map((row, rIdx) => (
-                                    <tr key={rIdx}>
-                                      <td className="py-2.5 px-3 font-mono text-slate-500">
-                                        {rIdx + 1}
-                                      </td>
-                                      {sec.fields.map((fld) => {
-                                        const val = row[fld.key];
-                                        if (fld.type === "map") {
-                                          return (
-                                            <td
-                                              key={fld.id}
-                                              className="py-2.5 px-3 font-semibold text-slate-800"
-                                            >
-                                              <MapValueDisplay value={val} />
-                                            </td>
-                                          );
-                                        }
-                                        const display =
-                                          fld.type === "checkbox"
-                                            ? val
-                                              ? "نعم"
-                                              : "لا"
-                                            : val !== undefined && val !== ""
-                                              ? String(val)
-                                              : "—";
-                                        return (
-                                          <td
-                                            key={fld.id}
-                                            className="py-2.5 px-3 font-semibold text-slate-800"
-                                          >
-                                            {display}
-                                          </td>
-                                        );
-                                      })}
-                                    </tr>
-                                  ))
-                                )}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <div key={sec.id} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        {sec.fields.map((fld) => {
-                          const val = reqData.formData[fld.key];
-                          if (fld.type === "map") {
+              {(() => {
+                const rulesEval = evaluateBusinessRules(
+                  reqData.businessRulesSnapshot,
+                  reqData.formData,
+                  reqData.applicantType
+                );
+                return reqData.formSchemaSnapshot
+                  .filter((fStep) => !rulesEval.hiddenSteps.has(fStep.id))
+                  .map((fStep) => (
+                    <div key={fStep.id} className="space-y-3">
+                      <h3 className="font-bold text-[#1B8354] border-b border-slate-100 pb-1.5">
+                        {fStep.title}
+                      </h3>
+                      {fStep.sections
+                        .filter((sec) => !rulesEval.hiddenSections.has(sec.id))
+                        .map((sec) => {
+                          const visibleFields = sec.fields.filter(
+                            (fld) => !fld.hidden && !rulesEval.hiddenFields.has(fld.key)
+                          );
+                          if (sec.isRepeatable) {
+                            const rows = Array.isArray(reqData.formData[sec.id])
+                              ? (reqData.formData[sec.id] as Array<Record<string, unknown>>)
+                              : [];
                             return (
-                              <div key={fld.id} className="sm:col-span-2 p-3 rounded-lg bg-slate-50">
-                                <div className="text-slate-500 font-semibold">{fld.label}</div>
-                                <MapValueDisplay value={val} />
+                              <div key={sec.id} className="space-y-2">
+                                <div className="font-bold text-slate-800 flex items-center justify-between">
+                                  <span>{sec.title}</span>
+                                  <span className="text-[11px] text-[#1B8354]">
+                                    ({rows.length} سجلات)
+                                  </span>
+                                </div>
+                                <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                                  <table className="w-full text-right text-xs">
+                                    <thead className="bg-[#F4F6F5] border-b border-slate-200 text-slate-600">
+                                      <tr>
+                                        <th className="py-2 px-3 font-bold">#</th>
+                                        {visibleFields.map((fld) => (
+                                          <th key={fld.id} className="py-2 px-3 font-bold">
+                                            {fld.label}
+                                          </th>
+                                        ))}
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                      {rows.length === 0 ? (
+                                        <tr>
+                                          <td
+                                            colSpan={visibleFields.length + 1}
+                                            className="py-4 text-center text-slate-400"
+                                          >
+                                            لا توجد سجلات مضافة
+                                          </td>
+                                        </tr>
+                                      ) : (
+                                        rows.map((row, rIdx) => (
+                                          <tr key={rIdx}>
+                                            <td className="py-2.5 px-3 font-mono text-slate-500">
+                                              {rIdx + 1}
+                                            </td>
+                                            {visibleFields.map((fld) => {
+                                              const val = row[fld.key];
+                                              if (fld.type === "map") {
+                                                return (
+                                                  <td
+                                                    key={fld.id}
+                                                    className="py-2.5 px-3 font-semibold text-slate-800"
+                                                  >
+                                                    <MapValueDisplay value={val} />
+                                                  </td>
+                                                );
+                                              }
+                                              const display =
+                                                fld.type === "checkbox"
+                                                  ? val
+                                                    ? "نعم"
+                                                    : "لا"
+                                                  : val !== undefined && val !== ""
+                                                    ? String(val)
+                                                    : "—";
+                                              return (
+                                                <td
+                                                  key={fld.id}
+                                                  className="py-2.5 px-3 font-semibold text-slate-800"
+                                                >
+                                                  {display}
+                                                </td>
+                                              );
+                                            })}
+                                          </tr>
+                                        ))
+                                      )}
+                                    </tbody>
+                                  </table>
+                                </div>
                               </div>
                             );
                           }
-                          const display =
-                            fld.type === "checkbox"
-                              ? val
-                                ? "نعم"
-                                : "لا"
-                              : val !== undefined && val !== ""
-                                ? String(val)
-                                : "—";
+
                           return (
-                            <div key={fld.id} className="p-3 rounded-lg bg-slate-50">
-                              <div className="text-slate-500">{fld.label}</div>
-                              <div className="font-bold text-slate-900 mt-0.5">{display}</div>
+                            <div key={sec.id} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                              {visibleFields.map((fld) => {
+                                const val = reqData.formData[fld.key];
+                                if (fld.type === "map") {
+                                  return (
+                                    <div
+                                      key={fld.id}
+                                      className="sm:col-span-2 p-3 rounded-lg bg-slate-50"
+                                    >
+                                      <div className="text-slate-500 font-semibold">
+                                        {fld.label}
+                                      </div>
+                                      <MapValueDisplay value={val} />
+                                    </div>
+                                  );
+                                }
+                                const display =
+                                  fld.type === "checkbox"
+                                    ? val
+                                      ? "نعم"
+                                      : "لا"
+                                    : val !== undefined && val !== ""
+                                      ? String(val)
+                                      : "—";
+                                return (
+                                  <div key={fld.id} className="p-3 rounded-lg bg-slate-50">
+                                    <div className="text-slate-500">{fld.label}</div>
+                                    <div className="font-bold text-slate-900 mt-0.5">{display}</div>
+                                  </div>
+                                );
+                              })}
                             </div>
                           );
                         })}
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
+                    </div>
+                  ));
+              })()}
             </div>
           </div>
         </div>

@@ -33,6 +33,7 @@ import type {
 } from "@/lib/types";
 import { BENEFICIARY_LABELS } from "@/lib/types";
 import { TEXT_VALIDATION_PRESETS, validateTextFieldValue } from "@/lib/validation-presets";
+import { evaluateBusinessRules } from "@/lib/rules-engine";
 import { useNafath } from "@/components/NafathContext";
 import { MapValueDisplay } from "@/components/MapValueDisplay";
 import dynamic from "next/dynamic";
@@ -73,25 +74,58 @@ export default function DynamicServiceApplyPage() {
     load();
   }, [params.id]);
 
-  // Build full Naama Wizard Steps:
+  // Live Business Rules Evaluation (Advanced Editor)
+  const rulesResult = useMemo(
+    () => evaluateBusinessRules(service?.businessRules, formData, session?.accountType),
+    [service?.businessRules, formData, session?.accountType]
+  );
+
+  // Sync computed values (SET_VALUE / CALCULATE) and CLEAR_VALUE actions into formData
+  useEffect(() => {
+    const computedEntries = Object.entries(rulesResult.computedValues);
+    const clearedKeys = Array.from(rulesResult.clearedFields);
+    if (computedEntries.length === 0 && clearedKeys.length === 0) return;
+
+    setFormData((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const [k, v] of computedEntries) {
+        if (String(prev[k] ?? "") !== String(v)) {
+          next[k] = v;
+          changed = true;
+        }
+      }
+      for (const k of clearedKeys) {
+        if (prev[k] !== undefined && prev[k] !== "") {
+          next[k] = "";
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [rulesResult.computedValues, rulesResult.clearedFields]);
+
+  // Build full Naama Wizard Steps (excluding steps hidden by Business Rules):
   // 0: اتفاقية الاستخدام
   // 1: البيانات المسترجعة (من نفاذ)
-  // 2..N: Dynamic Form Steps defined by Admin
+  // 2..N: Visible Dynamic Form Steps defined by Admin
   // Last: مراجعة الطلب
   const wizardSteps = useMemo(() => {
     if (!service) return [];
     return [
       { id: "terms", title: "اتفاقية الاستخدام", kind: "TERMS" as const },
       { id: "retrieved", title: "البيانات المسترجعة", kind: "RETRIEVED" as const },
-      ...service.formSchema.map((fs, i) => ({
-        id: fs.id || `form-${i}`,
-        title: fs.title,
-        kind: "FORM" as const,
-        formStep: fs,
-      })),
+      ...service.formSchema
+        .filter((fs) => !rulesResult.hiddenSteps.has(fs.id))
+        .map((fs, i) => ({
+          id: fs.id || `form-${i}`,
+          title: fs.title,
+          kind: "FORM" as const,
+          formStep: fs,
+        })),
       { id: "review", title: "مراجعة الطلب", kind: "REVIEW" as const },
     ];
-  }, [service]);
+  }, [service, rulesResult.hiddenSteps]);
 
   const activeStep = wizardSteps[currentStepIdx];
 
@@ -113,9 +147,20 @@ export default function DynamicServiceApplyPage() {
     }
 
     if (activeStep.kind === "FORM" && activeStep.formStep) {
+      // Block if any Business Rule SHOW_ERROR is active
+      if (rulesResult.errors.length > 0) {
+        setErrorMsg(rulesResult.errors[0].message);
+        return false;
+      }
+
       for (const sec of activeStep.formStep.sections) {
+        if (rulesResult.hiddenSections.has(sec.id)) continue;
+
         if (sec.isRepeatable) {
-          const hasRequired = sec.fields.some((f) => f.required && !f.hidden);
+          const hasRequired = sec.fields.some((f) => {
+            if (f.hidden || rulesResult.hiddenFields.has(f.key)) return false;
+            return rulesResult.requiredOverrides[f.key] ?? f.required;
+          });
           const rows = Array.isArray(formData[sec.id])
             ? (formData[sec.id] as Array<Record<string, unknown>>)
             : [];
@@ -128,9 +173,10 @@ export default function DynamicServiceApplyPage() {
           continue;
         }
         for (const field of sec.fields) {
-          if (field.hidden) continue;
+          if (field.hidden || rulesResult.hiddenFields.has(field.key)) continue;
           const val = formData[field.key];
-          if (field.required) {
+          const isRequired = rulesResult.requiredOverrides[field.key] ?? field.required;
+          if (isRequired) {
             if (field.type === "map") {
               const isValidMap = field.allowMultipleCoords
                 ? Array.isArray(val) && val.length > 0
@@ -188,6 +234,28 @@ export default function DynamicServiceApplyPage() {
 
   const handleSubmit = async () => {
     if (!service || !session) return;
+    if (rulesResult.errors.length > 0) {
+      setErrorMsg(rulesResult.errors[0].message);
+      return;
+    }
+
+    // Strip data belonging to sections/fields hidden by Business Rules
+    const cleanFormData: Record<string, unknown> = { ...formData };
+    for (const step of service.formSchema) {
+      const stepHidden = rulesResult.hiddenSteps.has(step.id);
+      for (const sec of step.sections) {
+        const secHidden = stepHidden || rulesResult.hiddenSections.has(sec.id);
+        if (secHidden) {
+          delete cleanFormData[sec.id];
+        }
+        for (const f of sec.fields) {
+          if (secHidden || rulesResult.hiddenFields.has(f.key)) {
+            delete cleanFormData[f.key];
+          }
+        }
+      }
+    }
+
     setSubmitting(true);
     setErrorMsg(null);
     try {
@@ -197,7 +265,7 @@ export default function DynamicServiceApplyPage() {
         body: JSON.stringify({
           serviceId: service.id,
           applicant: session,
-          formData,
+          formData: cleanFormData,
         }),
       });
       if (!res.ok) {
@@ -507,7 +575,37 @@ export default function DynamicServiceApplyPage() {
         {/* STEPS 3..N: DYNAMIC ADMIN-CONFIGURED FORM SECTIONS (matching image_5.png) */}
         {activeStep?.kind === "FORM" && activeStep.formStep && (
           <div className="space-y-10">
-            {activeStep.formStep.sections.map((section, secIdx) => (
+            {/* Business Rules Warnings & Errors Banners */}
+            {rulesResult.warnings.length > 0 && (
+              <div className="space-y-2">
+                {rulesResult.warnings.map((w, idx) => (
+                  <div
+                    key={`${w.ruleId}-${idx}`}
+                    className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center gap-2.5"
+                  >
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>{w.message}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {rulesResult.errors.length > 0 && (
+              <div className="space-y-2">
+                {rulesResult.errors.map((err, idx) => (
+                  <div
+                    key={`${err.ruleId}-${idx}`}
+                    className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2.5"
+                  >
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>{err.message}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {activeStep.formStep.sections
+              .filter((section) => !rulesResult.hiddenSections.has(section.id))
+              .map((section, secIdx) => (
               <div
                 key={section.id}
                 className={`grid grid-cols-1 lg:grid-cols-12 gap-8 items-start ${
@@ -544,19 +642,24 @@ export default function DynamicServiceApplyPage() {
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       {section.fields
-                        .filter((f) => !f.hidden)
+                        .filter((f) => !f.hidden && !rulesResult.hiddenFields.has(f.key))
                         .map((field) => {
                           const ssoVal =
                             field.ssoMapping && !formData[field.key]
                               ? (session as unknown as Record<string, unknown>)[field.ssoMapping]
                               : undefined;
+                          const effectiveField: FormField = {
+                            ...field,
+                            required: rulesResult.requiredOverrides[field.key] ?? field.required,
+                          };
                           return (
                             <DynamicFieldInput
                               key={field.id}
-                              field={field}
+                              field={effectiveField}
                               value={formData[field.key] ?? ssoVal ?? ""}
                               formData={formData}
                               session={session}
+                              disabled={rulesResult.disabledFields.has(field.key)}
                               onChange={(val) => handleFieldChange(field.key, val)}
                             />
                           );
@@ -617,7 +720,9 @@ export default function DynamicServiceApplyPage() {
             </div>
 
             {/* Dynamic Form Answers Review */}
-            {service.formSchema.map((fStep) => (
+            {service.formSchema
+              .filter((fStep) => !rulesResult.hiddenSteps.has(fStep.id))
+              .map((fStep) => (
               <div
                 key={fStep.id}
                 className="grid grid-cols-1 lg:grid-cols-12 gap-6 pb-6 border-b border-slate-200"
@@ -626,8 +731,12 @@ export default function DynamicServiceApplyPage() {
                   <h2 className="text-base font-bold text-[#1B8354]">{fStep.title}</h2>
                 </div>
                 <div className="lg:col-span-8 space-y-4">
-                  {fStep.sections.map((sec) => {
-                    const visibleFields = sec.fields.filter((f) => !f.hidden);
+                  {fStep.sections
+                    .filter((sec) => !rulesResult.hiddenSections.has(sec.id))
+                    .map((sec) => {
+                    const visibleFields = sec.fields.filter(
+                      (f) => !f.hidden && !rulesResult.hiddenFields.has(f.key)
+                    );
                     if (sec.isRepeatable) {
                       const rows = Array.isArray(formData[sec.id])
                         ? (formData[sec.id] as Array<Record<string, unknown>>)
@@ -848,30 +957,34 @@ function DynamicFieldInput({
   value,
   formData,
   session,
+  disabled = false,
   onChange,
 }: {
   field: FormField;
   value: unknown;
   formData: Record<string, unknown>;
   session: NafathSession;
+  disabled?: boolean;
   onChange: (val: unknown) => void;
 }) {
-  const colClass =
+  const safeOnChange = disabled ? () => {} : onChange;
+  const colClass = `${
     field.colSpan === 3
       ? "sm:col-span-3"
       : field.colSpan === 2
         ? "sm:col-span-2"
-        : "sm:col-span-1";
+        : "sm:col-span-1"
+  }${disabled ? " opacity-65 pointer-events-none select-none" : ""}`;
 
   if (field.type === "map") {
     return (
-      <div className="sm:col-span-3">
+      <div className={`sm:col-span-3${disabled ? " opacity-65 pointer-events-none select-none" : ""}`}>
         <MapPickerField
           label={field.label}
           required={field.required}
           allowMultiple={Boolean(field.allowMultipleCoords)}
           value={value}
-          onChange={onChange}
+          onChange={safeOnChange}
         />
       </div>
     );

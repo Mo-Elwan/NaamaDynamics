@@ -127,6 +127,62 @@ export interface NafathSession {
   authenticatedAt: string;
 }
 
+export type RuleConditionSource = "FIELD" | "APPLICANT_TYPE";
+
+export type RuleOperator =
+  | "equals"
+  | "not_equals"
+  | "contains"
+  | "not_contains"
+  | "in"
+  | "gt"
+  | "gte"
+  | "lt"
+  | "lte"
+  | "is_empty"
+  | "is_not_empty";
+
+export interface BusinessRuleCondition {
+  id: string;
+  source: RuleConditionSource;
+  fieldKey: string;
+  operator: RuleOperator;
+  value: string;
+}
+
+export type RuleActionType =
+  | "SHOW"
+  | "HIDE"
+  | "SET_REQUIRED"
+  | "SET_OPTIONAL"
+  | "DISABLE"
+  | "ENABLE"
+  | "SET_VALUE"
+  | "CALCULATE"
+  | "CLEAR_VALUE"
+  | "SHOW_ERROR"
+  | "SHOW_WARNING";
+
+export type RuleTargetType = "SECTION" | "FIELD" | "STEP";
+
+export interface BusinessRuleAction {
+  id: string;
+  type: RuleActionType;
+  targetType: RuleTargetType;
+  targetId: string;
+  value?: string;
+}
+
+export interface BusinessRule {
+  id: string;
+  name: string;
+  description?: string;
+  enabled: boolean;
+  logic: "AND" | "OR";
+  conditions: BusinessRuleCondition[];
+  actions: BusinessRuleAction[];
+}
+
 export interface ParsedService {
   id: string;
   code: string;
@@ -144,6 +200,7 @@ export interface ParsedService {
   requiredDocs: string[];
   terms: string[];
   formSchema: FormStep[];
+  businessRules: BusinessRule[];
   workflowSteps: WorkflowStepDef[];
   systemId?: string | null;
   subGroupId?: string | null;
@@ -176,6 +233,7 @@ export interface ParsedRequest {
   termsAcceptedAt: string;
   formData: Record<string, unknown>;
   formSchemaSnapshot: FormStep[];
+  businessRulesSnapshot: BusinessRule[];
   workflowSnapshot: WorkflowStepDef[];
   integrationOutputs: Record<string, { label: string; value: unknown; stepName: string }>;
   currentStepIndex: number;
