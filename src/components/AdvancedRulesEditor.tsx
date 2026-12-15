@@ -18,6 +18,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import type {
+  ApiCallConfig,
   BeneficiaryType,
   BusinessRule,
   BusinessRuleAction,
@@ -27,13 +28,16 @@ import type {
   RuleActionType,
   RuleOperator,
   RuleTargetType,
+  RuleTrigger,
 } from "@/lib/types";
 import {
   evaluateBusinessRules,
   RULE_ACTION_LABELS,
   RULE_OPERATOR_LABELS,
   RULE_TARGET_LABELS,
+  RULE_TRIGGER_LABELS,
 } from "@/lib/rules-engine";
+import { ApiCallConfigEditor, SimpleConnectorOption } from "./ApiCallConfigEditor";
 
 function uid(prefix: string) {
   return `${prefix}_${Math.random().toString(36).substring(2, 8)}`;
@@ -66,6 +70,8 @@ export function AdvancedRulesEditor({
   onChange: (nextRules: BusinessRule[]) => void;
 }) {
   const [editorMode, setEditorMode] = useState<"VISUAL" | "JSON">("VISUAL");
+  const [activeTriggerTab, setActiveTriggerTab] = useState<RuleTrigger>("ON_FIELD_CHANGE");
+  const [connectors, setConnectors] = useState<SimpleConnectorOption[]>([]);
   const [jsonText, setJsonText] = useState<string>("");
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [copiedJson, setCopiedJson] = useState(false);
@@ -74,6 +80,15 @@ export function AdvancedRulesEditor({
   const [showSimulator, setShowSimulator] = useState(false);
   const [simApplicantType, setSimApplicantType] = useState<BeneficiaryType>("INDIVIDUAL");
   const [simFormData, setSimFormData] = useState<Record<string, unknown>>({});
+
+  useEffect(() => {
+    fetch("/api/connectors")
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data)) setConnectors(data as SimpleConnectorOption[]);
+      })
+      .catch(() => {});
+  }, []);
 
   // Flatten all steps, sections, and fields for smart dropdowns
   const allSteps = useMemo(
@@ -95,6 +110,11 @@ export function AdvancedRulesEditor({
     return list;
   }, [formSchema]);
 
+  const repeatableSections = useMemo(
+    () => allSections.filter((s) => s.isRepeatable),
+    [allSections]
+  );
+
   const allFields = useMemo(() => {
     const list: Array<{ field: FormField; sectionTitle: string }> = [];
     formSchema.forEach((st) => {
@@ -114,6 +134,21 @@ export function AdvancedRulesEditor({
     });
     return map;
   }, [allFields]);
+
+  const defaultApiConfig = (): ApiCallConfig => ({
+    endpointPath: "/api/mock-wso2/deed-verify",
+    httpMethod: "POST",
+    requestBodyTemplate: JSON.stringify(
+      { nationalId: "{{applicant.nationalId}}" },
+      null,
+      2
+    ),
+    successPath: "data.valid",
+    successValue: "true",
+    errorMessagePath: "data.errorMessage",
+    onFailurePolicy: "BLOCK",
+    responseMappings: [],
+  });
 
   const switchToJson = () => {
     setJsonText(JSON.stringify(rules, null, 2));
@@ -139,31 +174,242 @@ export function AdvancedRulesEditor({
   const addRule = () => {
     const firstField = allFields[0]?.field;
     const firstSection = allSections[0];
+    const isApiLifecycle = activeTriggerTab !== "ON_FIELD_CHANGE";
+
     const newRule: BusinessRule = {
       id: uid("rule"),
-      name: `قاعدة عمل #${rules.length + 1}`,
+      name: isApiLifecycle
+        ? `قاعدة تكامل API (${RULE_TRIGGER_LABELS[activeTriggerTab].split(" (")[0]})`
+        : `قاعدة عمل #${rules.length + 1}`,
       enabled: true,
+      trigger: activeTriggerTab,
+      ...(activeTriggerTab === "ON_STEP_NEXT" && allSteps[0]
+        ? { triggerStepId: allSteps[0].id }
+        : {}),
       logic: "AND",
-      conditions: [
-        {
-          id: uid("cond"),
-          source: "FIELD",
-          fieldKey: firstField?.key || "",
-          operator: "equals",
-          value: firstField?.options?.[0] || "",
-        },
-      ],
-      actions: [
-        {
-          id: uid("act"),
-          type: "SHOW",
-          targetType: firstSection ? "SECTION" : "FIELD",
-          targetId: firstSection ? firstSection.id : firstField?.key || "",
-          value: "",
-        },
-      ],
+      conditions: isApiLifecycle
+        ? []
+        : [
+            {
+              id: uid("cond"),
+              source: "FIELD",
+              fieldKey: firstField?.key || "",
+              operator: "equals",
+              value: firstField?.options?.[0] || "",
+            },
+          ],
+      actions: isApiLifecycle
+        ? [
+            {
+              id: uid("act"),
+              type: "CALL_API",
+              targetType: "FIELD",
+              targetId: "",
+              apiConfig: defaultApiConfig(),
+            },
+          ]
+        : [
+            {
+              id: uid("act"),
+              type: "SHOW",
+              targetType: firstSection ? "SECTION" : "FIELD",
+              targetId: firstSection ? firstSection.id : firstField?.key || "",
+              value: "",
+            },
+          ],
     };
     onChange([...rules, newRule]);
+  };
+
+  const insertPresetRule = (
+    preset: "DEED_ON_CHANGE" | "ELIGIBILITY_BEFORE_SUBMIT" | "SADAD_AFTER_SUBMIT" | "LIVESTOCK_ON_LOAD"
+  ) => {
+    const deedKey =
+      allFields.find((f) => f.field.key.includes("deed"))?.field.key ||
+      allFields[0]?.field.key ||
+      "deed_number";
+    const repSecId = repeatableSections[0]?.id || "";
+
+    let rule: BusinessRule;
+    if (preset === "DEED_ON_CHANGE") {
+      setActiveTriggerTab("ON_FIELD_CHANGE");
+      rule = {
+        id: uid("rule"),
+        name: "التحقق اللحظي من صك الملكية عبر وزارة العدل (WSO2)",
+        enabled: true,
+        trigger: "ON_FIELD_CHANGE",
+        triggerFieldKey: deedKey,
+        logic: "AND",
+        conditions: [
+          { id: uid("cond"), source: "FIELD", fieldKey: deedKey, operator: "is_not_empty", value: "" },
+        ],
+        actions: [
+          {
+            id: uid("act"),
+            type: "CALL_API",
+            targetType: "FIELD",
+            targetId: "",
+            apiConfig: {
+              endpointPath: "/api/mock-wso2/deed-verify",
+              httpMethod: "POST",
+              requestBodyTemplate: JSON.stringify(
+                {
+                  deedNumber: `{{form.${deedKey}}}`,
+                  nationalId: "{{applicant.nationalId}}",
+                  applicantName: "{{applicant.fullName}}",
+                },
+                null,
+                2
+              ),
+              successPath: "data.valid",
+              successValue: "true",
+              errorMessagePath: "data.errorMessage",
+              onFailurePolicy: "BLOCK",
+              responseMappings: [
+                {
+                  sourcePath: "data.deedStatus",
+                  targetKind: "OUTPUT",
+                  targetKey: "deed_verify_status",
+                  label: "حالة التحقق من الصك",
+                },
+              ],
+            },
+          },
+        ],
+      };
+    } else if (preset === "ELIGIBILITY_BEFORE_SUBMIT") {
+      setActiveTriggerTab("BEFORE_SUBMIT");
+      rule = {
+        id: uid("rule"),
+        name: "التحقق من الأهلية ومنع الحفظ عند وجود مخالفة (قبل الإرسال)",
+        enabled: true,
+        trigger: "BEFORE_SUBMIT",
+        logic: "AND",
+        conditions: [],
+        actions: [
+          {
+            id: uid("act"),
+            type: "CALL_API",
+            targetType: "FIELD",
+            targetId: "",
+            apiConfig: {
+              endpointPath: "/api/mock-wso2/pre-submit-eligibility",
+              httpMethod: "POST",
+              requestBodyTemplate: JSON.stringify(
+                {
+                  nationalId: "{{applicant.nationalId}}",
+                  projectName: "{{form.project_name}}",
+                  deedNumber: `{{form.${deedKey}}}`,
+                },
+                null,
+                2
+              ),
+              successPath: "data.eligible",
+              successValue: "true",
+              errorMessagePath: "data.errorMessage",
+              onFailurePolicy: "BLOCK",
+              responseMappings: [
+                {
+                  sourcePath: "data.clearanceRef",
+                  targetKind: "OUTPUT",
+                  targetKey: "eligibility_ref",
+                  label: "مرجع التحقق من الأهلية",
+                },
+              ],
+            },
+          },
+        ],
+      };
+    } else if (preset === "SADAD_AFTER_SUBMIT") {
+      setActiveTriggerTab("AFTER_SUBMIT");
+      rule = {
+        id: uid("rule"),
+        name: "إصدار فاتورة سداد تلقائياً بعد حفظ الطلب (WSO2)",
+        enabled: true,
+        trigger: "AFTER_SUBMIT",
+        logic: "AND",
+        conditions: [],
+        actions: [
+          {
+            id: uid("act"),
+            type: "CALL_API",
+            targetType: "FIELD",
+            targetId: "",
+            apiConfig: {
+              endpointPath: "/api/mock-wso2/post-submit-sadad",
+              httpMethod: "POST",
+              requestBodyTemplate: JSON.stringify(
+                {
+                  requestNumber: "{{request.requestNumber}}",
+                  nationalId: "{{applicant.nationalId}}",
+                },
+                null,
+                2
+              ),
+              successPath: "data.issued",
+              successValue: "true",
+              errorMessagePath: "data.errorMessage",
+              onFailurePolicy: "WARN_ONLY",
+              responseMappings: [
+                {
+                  sourcePath: "data.invoiceNumber",
+                  targetKind: "OUTPUT",
+                  targetKey: "sadad_invoice",
+                  label: "رقم فاتورة سداد",
+                },
+                {
+                  sourcePath: "data.amount",
+                  targetKind: "OUTPUT",
+                  targetKey: "sadad_amount",
+                  label: "مبلغ الفاتورة",
+                },
+              ],
+            },
+          },
+        ],
+      };
+    } else {
+      setActiveTriggerTab("ON_LOAD");
+      rule = {
+        id: uid("rule"),
+        name: "تعبئة جدول الحيوانات تلقائياً من سجل أنعام عند فتح الشاشة",
+        enabled: true,
+        trigger: "ON_LOAD",
+        logic: "AND",
+        conditions: [],
+        actions: [
+          {
+            id: uid("act"),
+            type: "CALL_API",
+            targetType: "SECTION",
+            targetId: repSecId,
+            apiConfig: {
+              endpointPath: "/api/mock-wso2/fetch-livestock",
+              httpMethod: "POST",
+              requestBodyTemplate: JSON.stringify(
+                { nationalId: "{{applicant.nationalId}}" },
+                null,
+                2
+              ),
+              successPath: "data.found",
+              successValue: "true",
+              onFailurePolicy: "WARN_ONLY",
+              responseMappings: repSecId
+                ? [
+                    {
+                      sourcePath: "data.animals",
+                      targetKind: "REPEATABLE_SECTION",
+                      targetKey: repSecId,
+                    },
+                  ]
+                : [],
+            },
+          },
+        ],
+      };
+    }
+
+    onChange([...rules, rule]);
   };
 
   const updateRule = (idx: number, patch: Partial<BusinessRule>) => {
@@ -203,15 +449,25 @@ export function AdvancedRulesEditor({
   };
 
   const addAction = (ruleIdx: number) => {
+    const rule = rules[ruleIdx];
+    const isApiLifecycle = rule.trigger && rule.trigger !== "ON_FIELD_CHANGE";
     const firstSection = allSections[0];
     const firstField = allFields[0]?.field;
-    const nextAct: BusinessRuleAction = {
-      id: uid("act"),
-      type: "SHOW",
-      targetType: firstSection ? "SECTION" : "FIELD",
-      targetId: firstSection ? firstSection.id : firstField?.key || "",
-      value: "",
-    };
+    const nextAct: BusinessRuleAction = isApiLifecycle
+      ? {
+          id: uid("act"),
+          type: "CALL_API",
+          targetType: "FIELD",
+          targetId: "",
+          apiConfig: defaultApiConfig(),
+        }
+      : {
+          id: uid("act"),
+          type: "SHOW",
+          targetType: firstSection ? "SECTION" : "FIELD",
+          targetId: firstSection ? firstSection.id : firstField?.key || "",
+          value: "",
+        };
     updateRule(ruleIdx, { actions: [...rules[ruleIdx].actions, nextAct] });
   };
 
@@ -223,7 +479,9 @@ export function AdvancedRulesEditor({
     const next = rules[ruleIdx].actions.map((a, j) => {
       if (j !== actIdx) return a;
       const merged = { ...a, ...patch };
-      // If action is field-only, enforce targetType === "FIELD"
+      if (merged.type === "CALL_API" && !merged.apiConfig) {
+        merged.apiConfig = defaultApiConfig();
+      }
       if (FIELD_ONLY_ACTIONS.includes(merged.type) && merged.targetType !== "FIELD") {
         merged.targetType = "FIELD";
         merged.targetId = allFields[0]?.field.key || "";
@@ -706,50 +964,169 @@ export function AdvancedRulesEditor({
             className="w-full p-4 rounded-xl bg-[#182A36] text-emerald-200 font-mono text-xs leading-relaxed border border-slate-700 focus:outline-none focus:border-[#4ADE80]"
           />
         </div>
-      ) : rules.length === 0 ? (
-        /* EMPTY STATE */
-        <div className="bg-white rounded-xl border border-dashed border-slate-300 p-10 text-center space-y-3">
-          <Sparkles className="w-9 h-9 text-[#1B8354] mx-auto" />
-          <div className="font-extrabold text-slate-800 text-sm">
-            لا توجد قواعد أعمال مضافة لهذه الخدمة بعد
-          </div>
-          <p className="text-slate-500 max-w-lg mx-auto leading-relaxed">
-            مثال عملي: أضف حقل «نوع صك الملكية» (صك ملكية / عقد إيجار / حصر ورثة / وكيل ورثة)، ثم
-            أنشئ قاعدة لكل خيار لإظهار القسم الخاص به تلقائياً وإلزام المرفقات المرتبطة به.
-          </p>
-          <button
-            type="button"
-            onClick={addRule}
-            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white font-bold cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            إنشاء أول قاعدة عمل
-          </button>
-        </div>
       ) : (
-        /* VISUAL RULE CARDS */
         <div className="space-y-4">
-          {rules.map((rule, ruleIdx) => (
-            <div
-              key={rule.id}
-              className={`bg-white rounded-xl border transition overflow-hidden ${
-                rule.enabled
-                  ? "border-slate-200 shadow-2xs"
-                  : "border-slate-200/70 opacity-65"
-              }`}
-            >
-              {/* Rule Top Header */}
-              <div className="px-4 py-3 bg-[#F8FAF9] border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 flex-1 min-w-[220px]">
-                  <span className="w-6 h-6 rounded-full bg-[#0B4F32] text-white font-bold flex items-center justify-center text-[11px] shrink-0">
-                    {ruleIdx + 1}
+          {/* 5 Lifecycle Event Tabs */}
+          <div className="bg-white rounded-xl border border-slate-200 p-2 flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                "ON_LOAD",
+                "ON_FIELD_CHANGE",
+                "ON_STEP_NEXT",
+                "BEFORE_SUBMIT",
+                "AFTER_SUBMIT",
+              ] as RuleTrigger[]
+            ).map((trig) => {
+              const count = rules.filter((r) => (r.trigger || "ON_FIELD_CHANGE") === trig).length;
+              const active = activeTriggerTab === trig;
+              return (
+                <button
+                  key={trig}
+                  type="button"
+                  onClick={() => setActiveTriggerTab(trig)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[11.5px] font-bold transition cursor-pointer ${
+                    active
+                      ? "bg-[#0B4F32] text-white shadow-xs"
+                      : "bg-slate-50 text-slate-700 hover:bg-emerald-50 hover:text-[#0B4F32]"
+                  }`}
+                >
+                  <span>{RULE_TRIGGER_LABELS[trig].split(" (")[0]}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                      active ? "bg-white/20 text-white" : "bg-slate-200 text-slate-600"
+                    }`}
+                  >
+                    {count}
                   </span>
-                  <input
-                    value={rule.name}
-                    onChange={(e) => updateRule(ruleIdx, { name: e.target.value })}
-                    placeholder="اسم القاعدة (مثال: إظهار قسم عقد الإيجار)"
-                    className="flex-1 max-w-md px-3 py-1.5 rounded-md border border-slate-300 bg-white font-bold text-slate-900"
-                  />
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Ready-Made API Examples Quick-Insert Bar */}
+          <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="text-[11px] font-bold text-indigo-900">
+              أمثلة تكامل API جاهزة للإدراج الفوري (بدون كود):
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => insertPresetRule("DEED_ON_CHANGE")}
+                className="px-2.5 py-1 rounded-md bg-white border border-indigo-200 hover:bg-indigo-100 text-indigo-800 text-[11px] font-bold cursor-pointer"
+              >
+                + التحقق من الصك (عند التغيير)
+              </button>
+              <button
+                type="button"
+                onClick={() => insertPresetRule("ELIGIBILITY_BEFORE_SUBMIT")}
+                className="px-2.5 py-1 rounded-md bg-white border border-rose-200 hover:bg-rose-50 text-rose-800 text-[11px] font-bold cursor-pointer"
+              >
+                + بوابة الأهلية (قبل الحفظ - يمنع الخطأ)
+              </button>
+              <button
+                type="button"
+                onClick={() => insertPresetRule("SADAD_AFTER_SUBMIT")}
+                className="px-2.5 py-1 rounded-md bg-white border border-emerald-200 hover:bg-emerald-50 text-[#0B4F32] text-[11px] font-bold cursor-pointer"
+              >
+                + فاتورة سداد (بعد الإرسال)
+              </button>
+              <button
+                type="button"
+                onClick={() => insertPresetRule("LIVESTOCK_ON_LOAD")}
+                className="px-2.5 py-1 rounded-md bg-white border border-amber-200 hover:bg-amber-50 text-amber-900 text-[11px] font-bold cursor-pointer"
+              >
+                + تعبئة جدول متعدد من API (عند الفتح)
+              </button>
+            </div>
+          </div>
+
+          {(() => {
+            const indexedRules = rules
+              .map((rule, ruleIdx) => ({ rule, ruleIdx }))
+              .filter(({ rule }) => (rule.trigger || "ON_FIELD_CHANGE") === activeTriggerTab);
+
+            if (indexedRules.length === 0) {
+              return (
+                <div className="bg-white rounded-xl border border-dashed border-slate-300 p-10 text-center space-y-3">
+                  <Sparkles className="w-9 h-9 text-[#1B8354] mx-auto" />
+                  <div className="font-extrabold text-slate-800 text-sm">
+                    لا توجد قواعد مضافة في تبويب «{RULE_TRIGGER_LABELS[activeTriggerTab]}» بعد
+                  </div>
+                  <p className="text-slate-500 max-w-lg mx-auto leading-relaxed">
+                    يمكنك إضافة قاعدة جديدة لهذا الحدث أو استخدام أحد أمثلة الـ API الجاهزة أعلاه
+                    بضغطة زر.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={addRule}
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white font-bold cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    إضافة قاعدة لهذا الحدث
+                  </button>
+                </div>
+              );
+            }
+
+            return (
+              <div className="space-y-4">
+                {indexedRules.map(({ rule, ruleIdx }, displayIdx) => {
+                  const hasApiAction = rule.actions.some((a) => a.type === "CALL_API");
+                  return (
+                    <div
+                      key={rule.id}
+                      className={`bg-white rounded-xl border transition overflow-hidden ${
+                        rule.enabled
+                          ? "border-slate-200 shadow-2xs"
+                          : "border-slate-200/70 opacity-65"
+                      }`}
+                    >
+                      {/* Rule Top Header */}
+                      <div className="px-4 py-3 bg-[#F8FAF9] border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[220px]">
+                          <span className="w-6 h-6 rounded-full bg-[#0B4F32] text-white font-bold flex items-center justify-center text-[11px] shrink-0">
+                            {displayIdx + 1}
+                          </span>
+                          <input
+                            value={rule.name}
+                            onChange={(e) => updateRule(ruleIdx, { name: e.target.value })}
+                            placeholder="اسم القاعدة (مثال: التحقق من الصك عبر WSO2)"
+                            className="flex-1 min-w-[200px] max-w-md px-3 py-1.5 rounded-md border border-slate-300 bg-white font-bold text-slate-900"
+                          />
+                          {activeTriggerTab === "ON_STEP_NEXT" && (
+                            <select
+                              value={rule.triggerStepId || ""}
+                              onChange={(e) =>
+                                updateRule(ruleIdx, { triggerStepId: e.target.value || undefined })
+                              }
+                              className="px-2.5 py-1.5 rounded-md border border-indigo-300 bg-indigo-50 text-indigo-900 font-bold text-[11px]"
+                            >
+                              <option value="">كل خطوات الـ Wizard</option>
+                              {allSteps.map((st) => (
+                                <option key={st.id} value={st.id}>
+                                  عند مغادرة: {st.label}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                          {activeTriggerTab === "ON_FIELD_CHANGE" && hasApiAction && (
+                            <select
+                              value={rule.triggerFieldKey || ""}
+                              onChange={(e) =>
+                                updateRule(ruleIdx, {
+                                  triggerFieldKey: e.target.value || undefined,
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-md border border-indigo-300 bg-indigo-50 text-indigo-900 font-bold text-[11px]"
+                            >
+                              <option value="">— اختر الحقل المُشغِّل للـ API —</option>
+                              {allFields.map(({ field }) => (
+                                <option key={field.id} value={field.key}>
+                                  عند تغيير: {field.label}
+                                </option>
+                              ))}
+                            </select>
+                          )}
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -981,6 +1358,7 @@ export function AdvancedRulesEditor({
 
                   <div className="space-y-2">
                     {rule.actions.map((act, actIdx) => {
+                      const isApiCall = act.type === "CALL_API";
                       const isFieldOnly = FIELD_ONLY_ACTIONS.includes(act.type);
                       const needsActionValue = VALUE_NEEDED_ACTIONS.includes(act.type);
                       const isMessageAction =
@@ -989,119 +1367,139 @@ export function AdvancedRulesEditor({
                       return (
                         <div
                           key={act.id}
-                          className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-[#F0F7F4]/60 p-2.5 rounded-lg border border-emerald-200/70"
+                          className="bg-[#F0F7F4]/60 p-2.5 rounded-lg border border-emerald-200/70 space-y-2"
                         >
-                          <div className="sm:col-span-3">
-                            <select
-                              value={act.type}
-                              onChange={(e) =>
-                                updateAction(ruleIdx, actIdx, {
-                                  type: e.target.value as RuleActionType,
-                                })
-                              }
-                              className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white font-bold text-[#0B4F32]"
-                            >
-                              {(Object.keys(RULE_ACTION_LABELS) as RuleActionType[]).map((at) => (
-                                <option key={at} value={at}>
-                                  {RULE_ACTION_LABELS[at]}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          {!isMessageAction && (
-                            <div className="sm:col-span-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                            <div className={isApiCall ? "sm:col-span-5" : "sm:col-span-3"}>
                               <select
-                                value={isFieldOnly ? "FIELD" : act.targetType}
-                                disabled={isFieldOnly}
-                                onChange={(e) => {
-                                  const nextTargetType = e.target.value as RuleTargetType;
-                                  const defaultId =
-                                    nextTargetType === "SECTION"
-                                      ? allSections[0]?.id || ""
-                                      : nextTargetType === "STEP"
-                                        ? allSteps[0]?.id || ""
-                                        : allFields[0]?.field.key || "";
+                                value={act.type}
+                                onChange={(e) =>
                                   updateAction(ruleIdx, actIdx, {
-                                    targetType: nextTargetType,
-                                    targetId: defaultId,
-                                  });
-                                }}
-                                className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white font-semibold disabled:bg-slate-100"
+                                    type: e.target.value as RuleActionType,
+                                  })
+                                }
+                                className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white font-bold text-[#0B4F32]"
                               >
-                                {(Object.keys(RULE_TARGET_LABELS) as RuleTargetType[]).map((tt) => (
-                                  <option key={tt} value={tt}>
-                                    {RULE_TARGET_LABELS[tt]}
+                                {(Object.keys(RULE_ACTION_LABELS) as RuleActionType[]).map((at) => (
+                                  <option key={at} value={at}>
+                                    {RULE_ACTION_LABELS[at]}
                                   </option>
                                 ))}
                               </select>
                             </div>
-                          )}
 
-                          {!isMessageAction && (
-                            <div className={needsActionValue ? "sm:col-span-3" : "sm:col-span-6"}>
-                              <select
-                                value={act.targetId}
-                                onChange={(e) =>
-                                  updateAction(ruleIdx, actIdx, { targetId: e.target.value })
-                                }
-                                className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white font-semibold"
+                            {!isMessageAction && !isApiCall && (
+                              <div className="sm:col-span-2">
+                                <select
+                                  value={isFieldOnly ? "FIELD" : act.targetType}
+                                  disabled={isFieldOnly}
+                                  onChange={(e) => {
+                                    const nextTargetType = e.target.value as RuleTargetType;
+                                    const defaultId =
+                                      nextTargetType === "SECTION"
+                                        ? allSections[0]?.id || ""
+                                        : nextTargetType === "STEP"
+                                          ? allSteps[0]?.id || ""
+                                          : allFields[0]?.field.key || "";
+                                    updateAction(ruleIdx, actIdx, {
+                                      targetType: nextTargetType,
+                                      targetId: defaultId,
+                                    });
+                                  }}
+                                  className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white font-semibold disabled:bg-slate-100"
+                                >
+                                  {(Object.keys(RULE_TARGET_LABELS) as RuleTargetType[]).map((tt) => (
+                                    <option key={tt} value={tt}>
+                                      {RULE_TARGET_LABELS[tt]}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+
+                            {!isMessageAction && !isApiCall && (
+                              <div className={needsActionValue ? "sm:col-span-3" : "sm:col-span-6"}>
+                                <select
+                                  value={act.targetId}
+                                  onChange={(e) =>
+                                    updateAction(ruleIdx, actIdx, { targetId: e.target.value })
+                                  }
+                                  className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white font-semibold"
+                                >
+                                  <option value="">— اختر الهدف —</option>
+                                  {act.targetType === "SECTION" &&
+                                    allSections.map((sec) => (
+                                      <option key={sec.id} value={sec.id}>
+                                        {sec.label} {sec.isRepeatable ? "(متعدد)" : ""}
+                                      </option>
+                                    ))}
+                                  {act.targetType === "STEP" &&
+                                    allSteps.map((st) => (
+                                      <option key={st.id} value={st.id}>
+                                        {st.label}
+                                      </option>
+                                    ))}
+                                  {act.targetType === "FIELD" &&
+                                    allFields.map(({ field, sectionTitle }) => (
+                                      <option key={field.id} value={field.key}>
+                                        {field.label} ({sectionTitle})
+                                      </option>
+                                    ))}
+                                </select>
+                              </div>
+                            )}
+
+                            {needsActionValue && (
+                              <div className={isMessageAction ? "sm:col-span-8" : "sm:col-span-3"}>
+                                <input
+                                  dir={act.type === "CALCULATE" ? "ltr" : "rtl"}
+                                  value={act.value || ""}
+                                  onChange={(e) =>
+                                    updateAction(ruleIdx, actIdx, { value: e.target.value })
+                                  }
+                                  placeholder={
+                                    act.type === "CALCULATE"
+                                      ? "مثال: {{count}} * 50 أو SUM(sec_id.count)"
+                                      : act.type === "SET_VALUE"
+                                        ? "القيمة الثابتة..."
+                                        : act.type === "SHOW_ERROR"
+                                          ? "رسالة الخطأ التي تمنع المتابعة..."
+                                          : "رسالة التنبيه الإرشادي للمستفيد..."
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white font-medium"
+                                />
+                              </div>
+                            )}
+
+                            {isApiCall && (
+                              <div className="sm:col-span-6 text-[11px] text-indigo-700 font-semibold">
+                                يُنفّذ هذا الـ API تلقائياً عند حدث «{RULE_TRIGGER_LABELS[activeTriggerTab].split(" (")[0]}»
+                              </div>
+                            )}
+
+                            <div className="sm:col-span-1 flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => removeAction(ruleIdx, actIdx)}
+                                className="p-1.5 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                                title="حذف الإجراء"
                               >
-                                <option value="">— اختر الهدف —</option>
-                                {act.targetType === "SECTION" &&
-                                  allSections.map((sec) => (
-                                    <option key={sec.id} value={sec.id}>
-                                      {sec.label} {sec.isRepeatable ? "(متعدد)" : ""}
-                                    </option>
-                                  ))}
-                                {act.targetType === "STEP" &&
-                                  allSteps.map((st) => (
-                                    <option key={st.id} value={st.id}>
-                                      {st.label}
-                                    </option>
-                                  ))}
-                                {act.targetType === "FIELD" &&
-                                  allFields.map(({ field, sectionTitle }) => (
-                                    <option key={field.id} value={field.key}>
-                                      {field.label} ({sectionTitle})
-                                    </option>
-                                  ))}
-                              </select>
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             </div>
-                          )}
-
-                          {needsActionValue && (
-                            <div className={isMessageAction ? "sm:col-span-8" : "sm:col-span-3"}>
-                              <input
-                                dir={act.type === "CALCULATE" ? "ltr" : "rtl"}
-                                value={act.value || ""}
-                                onChange={(e) =>
-                                  updateAction(ruleIdx, actIdx, { value: e.target.value })
-                                }
-                                placeholder={
-                                  act.type === "CALCULATE"
-                                    ? "مثال: {{count}} * 50 أو SUM(sec_id.count)"
-                                    : act.type === "SET_VALUE"
-                                      ? "القيمة الثابتة..."
-                                      : act.type === "SHOW_ERROR"
-                                        ? "رسالة الخطأ التي تمنع المتابعة..."
-                                        : "رسالة التنبيه الإرشادي للمستفيد..."
-                                }
-                                className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white font-medium"
-                              />
-                            </div>
-                          )}
-
-                          <div className="sm:col-span-1 flex justify-end">
-                            <button
-                              type="button"
-                              onClick={() => removeAction(ruleIdx, actIdx)}
-                              className="p-1.5 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
-                              title="حذف الإجراء"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
                           </div>
+
+                          {isApiCall && (
+                            <ApiCallConfigEditor
+                              config={act.apiConfig || defaultApiConfig()}
+                              connectors={connectors}
+                              allFields={allFields}
+                              repeatableSections={repeatableSections}
+                              onChange={(nextCfg) =>
+                                updateAction(ruleIdx, actIdx, { apiConfig: nextCfg })
+                              }
+                            />
+                          )}
                         </div>
                       );
                     })}
@@ -1109,7 +1507,11 @@ export function AdvancedRulesEditor({
                 </div>
               </div>
             </div>
-          ))}
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       )}
     </div>

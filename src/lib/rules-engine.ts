@@ -6,7 +6,16 @@ import type {
   RuleActionType,
   RuleOperator,
   RuleTargetType,
+  RuleTrigger,
 } from "./types";
+
+export const RULE_TRIGGER_LABELS: Record<RuleTrigger, string> = {
+  ON_LOAD: "عند فتح الشاشة (On Load)",
+  ON_FIELD_CHANGE: "أثناء التعبئة / تغيير الحقول (On Change)",
+  ON_STEP_NEXT: "عند الضغط على التالي (On Step Next)",
+  BEFORE_SUBMIT: "قبل الحفظ والإرسال (Before Submit)",
+  AFTER_SUBMIT: "بعد الحفظ والإرسال (After Submit)",
+};
 
 export const RULE_OPERATOR_LABELS: Record<RuleOperator, string> = {
   equals: "يساوي (=)",
@@ -34,6 +43,7 @@ export const RULE_ACTION_LABELS: Record<RuleActionType, string> = {
   CLEAR_VALUE: "مسح قيمة الحقل",
   SHOW_ERROR: "إظهار خطأ ومنع المتابعة",
   SHOW_WARNING: "إظهار تنبيه إرشادي",
+  CALL_API: "استدعاء API خارجي (WSO2)",
 };
 
 export const RULE_TARGET_LABELS: Record<RuleTargetType, string> = {
@@ -297,9 +307,32 @@ export function evaluateSafeFormula(
   }
 }
 
+export function getJsonByPath(obj: unknown, path: string): unknown {
+  if (!obj || typeof obj !== "object" || !path) return undefined;
+  const clean = path.replace(/^\$\./, "").trim();
+  return clean.split(".").reduce<unknown>((acc, key) => {
+    if (acc && typeof acc === "object" && key in (acc as Record<string, unknown>)) {
+      return (acc as Record<string, unknown>)[key];
+    }
+    return undefined;
+  }, obj);
+}
+
+export function evaluateRuleConditions(
+  rule: BusinessRule,
+  formData: Record<string, unknown>,
+  applicantType?: BeneficiaryType
+): boolean {
+  const conditions = rule.conditions || [];
+  if (conditions.length === 0) return true;
+  return rule.logic === "OR"
+    ? conditions.some((c) => evaluateCondition(c, formData, applicantType))
+    : conditions.every((c) => evaluateCondition(c, formData, applicantType));
+}
+
 /**
  * Pure central Business Rules Engine.
- * Evaluates all enabled rules against current formData and applicantType.
+ * Evaluates all enabled ON_FIELD_CHANGE UI rules against current formData and applicantType.
  *
  * Visibility convention:
  * - Any target referenced by at least one enabled SHOW action starts HIDDEN by default,
@@ -337,7 +370,9 @@ export function evaluateBusinessRules(
     };
   }
 
-  const activeRules = rules.filter((r) => r.enabled);
+  const activeRules = rules.filter(
+    (r) => r.enabled && (!r.trigger || r.trigger === "ON_FIELD_CHANGE")
+  );
 
   // Pre-pass: targets controlled by SHOW rules default to hidden until a SHOW rule matches
   for (const rule of activeRules) {

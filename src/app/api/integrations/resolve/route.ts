@@ -25,9 +25,12 @@ export async function POST(request: NextRequest) {
     const {
       connectorId,
       endpointPath: rawEndpoint,
+      httpMethod: rawMethod,
+      requestTemplate: rawTemplate,
       responsePath,
       applicant,
       formData,
+      requestMeta,
       parentValue,
     } = body;
 
@@ -37,8 +40,9 @@ export async function POST(request: NextRequest) {
 
     const baseUrl = connector?.baseUrl || "INTERNAL_MOCK";
     const endpointPath = rawEndpoint || connector?.endpointPath || "/api/mock-wso2/cr-verify";
-    const httpMethod = (connector?.httpMethod || "POST").toUpperCase();
+    const httpMethod = (rawMethod || connector?.httpMethod || "POST").toUpperCase();
     const templateStr =
+      (rawTemplate && String(rawTemplate).trim()) ||
       connector?.requestTemplate ||
       JSON.stringify({
         nationalId: "{{applicant.nationalId}}",
@@ -49,6 +53,7 @@ export async function POST(request: NextRequest) {
     const context = {
       applicant: applicant || {},
       form: formData || {},
+      request: requestMeta || {},
       parentValue: parentValue || "",
     };
 
@@ -59,11 +64,13 @@ export async function POST(request: NextRequest) {
 
     let responseBody: Record<string, unknown> = {};
     let ok = false;
+    let gateway = "WSO2 API Manager";
 
     if (baseUrl === "INTERNAL_MOCK" || !baseUrl.startsWith("http")) {
       const mockRes = await dispatchMockWso2(endpointPath, payload);
       ok = mockRes.ok;
       responseBody = mockRes.body;
+      gateway = mockRes.gateway;
     } else {
       const targetUrl = `${baseUrl.replace(/\/$/, "")}/${endpointPath.replace(/^\//, "")}`;
       const res = await fetch(targetUrl, {
@@ -73,6 +80,7 @@ export async function POST(request: NextRequest) {
       });
       ok = res.ok;
       responseBody = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      gateway = baseUrl;
     }
 
     const extracted = responsePath ? getByPath(responseBody, responsePath) : responseBody.data;
@@ -81,6 +89,8 @@ export async function POST(request: NextRequest) {
       ok,
       value: extracted ?? null,
       raw: responseBody,
+      payload,
+      gateway,
     });
   } catch (err) {
     console.error("Integration resolve error:", err);

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -34,6 +34,7 @@ import type {
 import { BENEFICIARY_LABELS } from "@/lib/types";
 import { TEXT_VALIDATION_PRESETS, validateTextFieldValue } from "@/lib/validation-presets";
 import { evaluateBusinessRules } from "@/lib/rules-engine";
+import { executeClientApiRules } from "@/lib/api-rule-executor";
 import { useNafath } from "@/components/NafathContext";
 import { MapValueDisplay } from "@/components/MapValueDisplay";
 import dynamic from "next/dynamic";
@@ -57,8 +58,12 @@ export default function DynamicServiceApplyPage() {
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [formData, setFormData] = useState<Record<string, unknown>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [apiBusy, setApiBusy] = useState(false);
+  const [apiBlockingError, setApiBlockingError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submittedRequest, setSubmittedRequest] = useState<ParsedRequest | null>(null);
+  const onLoadRanRef = useRef(false);
+  const fieldApiTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
   useEffect(() => {
     async function load() {
@@ -73,6 +78,34 @@ export default function DynamicServiceApplyPage() {
     }
     load();
   }, [params.id]);
+
+  // Execute ON_LOAD CALL_API rules once service & Nafath session are ready
+  useEffect(() => {
+    if (!service || !session || onLoadRanRef.current) return;
+    const hasOnLoad = (service.businessRules || []).some(
+      (r) => r.enabled && r.trigger === "ON_LOAD"
+    );
+    if (!hasOnLoad) return;
+    onLoadRanRef.current = true;
+
+    setApiBusy(true);
+    executeClientApiRules({
+      rules: service.businessRules,
+      trigger: "ON_LOAD",
+      formData: {},
+      applicant: session,
+    })
+      .then((res) => {
+        if (Object.keys(res.formDataPatch).length > 0) {
+          setFormData((prev) => ({ ...prev, ...res.formDataPatch }));
+        }
+        if (res.blocked && res.errorMessage) {
+          setApiBlockingError(res.errorMessage);
+          setErrorMsg(res.errorMessage);
+        }
+      })
+      .finally(() => setApiBusy(false));
+  }, [service, session]);
 
   // Live Business Rules Evaluation (Advanced Editor)
   const rulesResult = useMemo(
@@ -130,13 +163,59 @@ export default function DynamicServiceApplyPage() {
   const activeStep = wizardSteps[currentStepIdx];
 
   const handleFieldChange = (key: string, value: unknown) => {
-    setFormData((prev) => ({ ...prev, [key]: value }));
+    const nextData = { ...formData, [key]: value };
+    setFormData(nextData);
     setErrorMsg(null);
+    setApiBlockingError(null);
+
+    // Check if any ON_FIELD_CHANGE CALL_API rule is bound to this fieldKey
+    if (service && session) {
+      const hasBoundApi = (service.businessRules || []).some(
+        (r) =>
+          r.enabled &&
+          (!r.trigger || r.trigger === "ON_FIELD_CHANGE") &&
+          r.triggerFieldKey === key &&
+          r.actions.some((a) => a.type === "CALL_API")
+      );
+      if (hasBoundApi) {
+        if (fieldApiTimersRef.current[key]) {
+          clearTimeout(fieldApiTimersRef.current[key]);
+        }
+        fieldApiTimersRef.current[key] = setTimeout(async () => {
+          setApiBusy(true);
+          try {
+            const res = await executeClientApiRules({
+              rules: service.businessRules,
+              trigger: "ON_FIELD_CHANGE",
+              fieldKey: key,
+              formData: nextData,
+              applicant: session,
+            });
+            if (Object.keys(res.formDataPatch).length > 0) {
+              setFormData((prev) => ({ ...prev, ...res.formDataPatch }));
+            }
+            if (res.blocked && res.errorMessage) {
+              setApiBlockingError(res.errorMessage);
+              setErrorMsg(res.errorMessage);
+            } else {
+              setApiBlockingError(null);
+            }
+          } finally {
+            setApiBusy(false);
+          }
+        }, 450);
+      }
+    }
   };
 
   const validateCurrentStep = (): boolean => {
     setErrorMsg(null);
     if (!activeStep) return true;
+
+    if (apiBlockingError) {
+      setErrorMsg(apiBlockingError);
+      return false;
+    }
 
     if (activeStep.kind === "TERMS") {
       if (!termsAccepted) {
@@ -216,8 +295,32 @@ export default function DynamicServiceApplyPage() {
     return true;
   };
 
-  const handleNext = () => {
+  const handleNext = async () => {
     if (!validateCurrentStep()) return;
+
+    // Run ON_STEP_NEXT CALL_API rules if leaving a FORM step
+    if (service && session && activeStep?.kind === "FORM" && activeStep.formStep) {
+      setApiBusy(true);
+      try {
+        const res = await executeClientApiRules({
+          rules: service.businessRules,
+          trigger: "ON_STEP_NEXT",
+          stepId: activeStep.formStep.id,
+          formData,
+          applicant: session,
+        });
+        if (Object.keys(res.formDataPatch).length > 0) {
+          setFormData((prev) => ({ ...prev, ...res.formDataPatch }));
+        }
+        if (res.blocked && res.errorMessage) {
+          setErrorMsg(res.errorMessage);
+          return;
+        }
+      } finally {
+        setApiBusy(false);
+      }
+    }
+
     if (currentStepIdx < wizardSteps.length - 1) {
       setCurrentStepIdx((i) => i + 1);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -919,10 +1022,11 @@ export default function DynamicServiceApplyPage() {
           {currentStepIdx < wizardSteps.length - 1 ? (
             <button
               type="button"
+              disabled={apiBusy}
               onClick={handleNext}
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-md bg-[#1B8354] hover:bg-[#146C43] text-white text-sm font-bold transition cursor-pointer"
+              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-md bg-[#1B8354] hover:bg-[#146C43] text-white text-sm font-bold disabled:opacity-60 transition cursor-pointer"
             >
-              <span>التالي</span>
+              <span>{apiBusy ? "جاري التحقق عبر API..." : "التالي"}</span>
               <ArrowLeft className="w-4 h-4" />
             </button>
           ) : (

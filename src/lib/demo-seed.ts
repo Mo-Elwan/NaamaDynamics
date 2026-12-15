@@ -1,5 +1,5 @@
 import { prisma } from "./prisma";
-import { packFormSchema } from "./rules-engine";
+import { packFormSchema, unpackFormSchema } from "./rules-engine";
 import type { BusinessRule, FormStep, WorkflowStepDef } from "./types";
 
 interface SysMapEntry {
@@ -110,9 +110,262 @@ export async function ensureDemoDataSeeded(
     });
   }
 
-  // 2. Seed Demo Services if empty
+  // Ensure the 4 Lifecycle API Demo Connectors exist (idempotent)
+  await prisma.wso2Connector.createMany({
+    data: [
+      {
+        id: "wso2-deed-verify",
+        name: "التحقق اللحظي من صك الملكية (WSO2 - وزارة العدل)",
+        description:
+          "يتحقق من سريان صك الملكية ومطابقته لمقدم الطلب (يُرجع خطأ مانع إذا بدأ الرقم بـ 000 للتجربة)",
+        baseUrl: "INTERNAL_MOCK",
+        endpointPath: "/api/mock-wso2/deed-verify",
+        httpMethod: "POST",
+        authType: "OAUTH2",
+        authConfig: JSON.stringify({ scope: "moj.deeds" }),
+        requestTemplate: JSON.stringify(
+          {
+            deedNumber: "{{form.deed_number}}",
+            nationalId: "{{applicant.nationalId}}",
+            applicantName: "{{applicant.fullName}}",
+          },
+          null,
+          2
+        ),
+        responseMapping: JSON.stringify([
+          { sourcePath: "data.deedStatus", targetKey: "deed_status", label: "حالة الصك" },
+          { sourcePath: "data.deedArea", targetKey: "deed_area", label: "مساحة الصك" },
+        ]),
+      },
+      {
+        id: "wso2-pre-submit-elig",
+        name: "بوابة التحقق من الأهلية قبل الحفظ (WSO2 - أنعام)",
+        description:
+          "فحص عدم وجود مخالفات أو طلب مكرر قبل حفظ الطلب (يمنع الحفظ إذا احتوى اسم المشروع على كلمة 'مخالف' أو بدأ الصك بـ 999)",
+        baseUrl: "INTERNAL_MOCK",
+        endpointPath: "/api/mock-wso2/pre-submit-eligibility",
+        httpMethod: "POST",
+        authType: "OAUTH2",
+        authConfig: JSON.stringify({ scope: "anaam.eligibility" }),
+        requestTemplate: JSON.stringify(
+          {
+            nationalId: "{{applicant.nationalId}}",
+            projectName: "{{form.project_name}}",
+            deedNumber: "{{form.deed_number}}",
+          },
+          null,
+          2
+        ),
+        responseMapping: JSON.stringify([
+          { sourcePath: "data.clearanceRef", targetKey: "eligibility_ref", label: "مرجع الأهلية" },
+        ]),
+      },
+      {
+        id: "wso2-post-submit-sadad",
+        name: "إصدار فاتورة سداد تلقائياً بعد الإرسال (WSO2 - SADAD)",
+        description:
+          "يُصدر فاتورة سداد برقم الطلب بعد الحفظ مباشرةً ويحفظ رقم الفاتورة والمبلغ في الطلب",
+        baseUrl: "INTERNAL_MOCK",
+        endpointPath: "/api/mock-wso2/post-submit-sadad",
+        httpMethod: "POST",
+        authType: "OAUTH2",
+        authConfig: JSON.stringify({ scope: "sadad.issue" }),
+        requestTemplate: JSON.stringify(
+          {
+            requestNumber: "{{request.requestNumber}}",
+            nationalId: "{{applicant.nationalId}}",
+          },
+          null,
+          2
+        ),
+        responseMapping: JSON.stringify([
+          { sourcePath: "data.invoiceNumber", targetKey: "sadad_invoice", label: "رقم فاتورة سداد" },
+          { sourcePath: "data.amount", targetKey: "sadad_amount", label: "مبلغ الفاتورة" },
+        ]),
+      },
+      {
+        id: "wso2-fetch-livestock",
+        name: "جلب سجل الحيوانات المسجلة للمستفيد (WSO2 - أنعام Array)",
+        description:
+          "يسترجع مصفوفة الحيوانات المسجلة باسم المستفيد لتعبئة جدول القسم المتعدد تلقائياً",
+        baseUrl: "INTERNAL_MOCK",
+        endpointPath: "/api/mock-wso2/fetch-livestock",
+        httpMethod: "POST",
+        authType: "OAUTH2",
+        authConfig: JSON.stringify({ scope: "anaam.livestock" }),
+        requestTemplate: JSON.stringify({ nationalId: "{{applicant.nationalId}}" }, null, 2),
+        responseMapping: JSON.stringify([
+          { sourcePath: "data.animals", targetKey: "sec-animals", label: "قائمة الحيوانات" },
+        ]),
+      },
+    ],
+    skipDuplicates: true,
+  });
+
+  const anaamApiLifecycleRules: BusinessRule[] = [
+    {
+      id: "rule-api-deed-verify",
+      name: "التحقق اللحظي من صك الملكية عبر وزارة العدل (جرّب 000 لاختبار رسالة الخطأ)",
+      enabled: true,
+      trigger: "ON_FIELD_CHANGE",
+      triggerFieldKey: "deed_number",
+      logic: "AND",
+      conditions: [
+        {
+          id: "c-deed-ne",
+          source: "FIELD",
+          fieldKey: "deed_number",
+          operator: "is_not_empty",
+          value: "",
+        },
+      ],
+      actions: [
+        {
+          id: "a-deed-api",
+          type: "CALL_API",
+          targetType: "FIELD",
+          targetId: "",
+          apiConfig: {
+            connectorId: "wso2-deed-verify",
+            endpointPath: "/api/mock-wso2/deed-verify",
+            httpMethod: "POST",
+            requestBodyTemplate: JSON.stringify(
+              {
+                deedNumber: "{{form.deed_number}}",
+                nationalId: "{{applicant.nationalId}}",
+                applicantName: "{{applicant.fullName}}",
+              },
+              null,
+              2
+            ),
+            successPath: "data.valid",
+            successValue: "true",
+            errorMessagePath: "data.errorMessage",
+            onFailurePolicy: "BLOCK",
+            responseMappings: [
+              {
+                sourcePath: "data.deedStatus",
+                targetKind: "OUTPUT",
+                targetKey: "deed_status",
+                label: "حالة التحقق من الصك",
+              },
+            ],
+          },
+        },
+      ],
+    },
+    {
+      id: "rule-api-pre-submit-elig",
+      name: "بوابة التحقق من الأهلية قبل الحفظ (جرّب كلمة 'مخالف' في اسم المشروع لمنع الحفظ)",
+      enabled: true,
+      trigger: "BEFORE_SUBMIT",
+      logic: "AND",
+      conditions: [],
+      actions: [
+        {
+          id: "a-elig-api",
+          type: "CALL_API",
+          targetType: "FIELD",
+          targetId: "",
+          apiConfig: {
+            connectorId: "wso2-pre-submit-elig",
+            endpointPath: "/api/mock-wso2/pre-submit-eligibility",
+            httpMethod: "POST",
+            requestBodyTemplate: JSON.stringify(
+              {
+                nationalId: "{{applicant.nationalId}}",
+                projectName: "{{form.project_name}}",
+                deedNumber: "{{form.deed_number}}",
+              },
+              null,
+              2
+            ),
+            successPath: "data.eligible",
+            successValue: "true",
+            errorMessagePath: "data.errorMessage",
+            onFailurePolicy: "BLOCK",
+            responseMappings: [
+              {
+                sourcePath: "data.clearanceRef",
+                targetKind: "OUTPUT",
+                targetKey: "eligibility_ref",
+                label: "مرجع التحقق من الأهلية قبل الحفظ",
+              },
+            ],
+          },
+        },
+      ],
+    },
+    {
+      id: "rule-api-post-submit-sadad",
+      name: "إصدار فاتورة سداد تلقائياً بعد حفظ الطلب (WSO2)",
+      enabled: true,
+      trigger: "AFTER_SUBMIT",
+      logic: "AND",
+      conditions: [],
+      actions: [
+        {
+          id: "a-sadad-api",
+          type: "CALL_API",
+          targetType: "FIELD",
+          targetId: "",
+          apiConfig: {
+            connectorId: "wso2-post-submit-sadad",
+            endpointPath: "/api/mock-wso2/post-submit-sadad",
+            httpMethod: "POST",
+            requestBodyTemplate: JSON.stringify(
+              {
+                requestNumber: "{{request.requestNumber}}",
+                nationalId: "{{applicant.nationalId}}",
+              },
+              null,
+              2
+            ),
+            successPath: "data.issued",
+            successValue: "true",
+            errorMessagePath: "data.errorMessage",
+            onFailurePolicy: "WARN_ONLY",
+            responseMappings: [
+              {
+                sourcePath: "data.invoiceNumber",
+                targetKind: "OUTPUT",
+                targetKey: "sadad_invoice",
+                label: "رقم فاتورة سداد",
+              },
+              {
+                sourcePath: "data.amount",
+                targetKind: "OUTPUT",
+                targetKey: "sadad_amount",
+                label: "مبلغ الفاتورة",
+              },
+            ],
+          },
+        },
+      ],
+    },
+  ];
+
+  // 2. Seed Demo Services if empty (or upgrade ANAAM-PROJ-02 with the new API lifecycle demo rules)
   const srvCount = await prisma.service.count();
-  if (srvCount > 0) return;
+  if (srvCount > 0) {
+    const existingAnaam = await prisma.service.findUnique({ where: { code: "ANAAM-PROJ-02" } });
+    if (existingAnaam) {
+      const unpacked = unpackFormSchema(existingAnaam.formSchema);
+      const hasApiRules = unpacked.businessRules.some((r) => r.id === "rule-api-pre-submit-elig");
+      if (!hasApiRules) {
+        await prisma.service.update({
+          where: { id: existingAnaam.id },
+          data: {
+            formSchema: packFormSchema(unpacked.steps, [
+              ...unpacked.businessRules,
+              ...anaamApiLifecycleRules,
+            ]),
+          },
+        });
+      }
+    }
+    return;
+  }
 
   const waterSys = sysByCode.get("WATER");
   const anaamSys = sysByCode.get("ANAAM");
@@ -525,6 +778,7 @@ export async function ensureDemoDataSeeded(
       ],
       actions: [{ id: "a4", type: "SHOW", targetType: "SECTION", targetId: "sec-agent" }],
     },
+    ...anaamApiLifecycleRules,
   ];
 
   // SERVICE 3: Veterinary Clinic License

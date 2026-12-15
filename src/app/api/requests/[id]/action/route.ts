@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { serializeRequest } from "@/lib/serializers";
 import { advanceWorkflow } from "@/lib/workflow-engine";
+import { unpackFormSchema } from "@/lib/rules-engine";
+import { executeServerApiRules } from "@/lib/server-api-rules";
 import type { WorkflowStepDef } from "@/lib/types";
 
 export async function POST(
@@ -208,6 +210,35 @@ export async function POST(
     }
 
     if (action === "RESUBMIT") {
+      const nextFormData = updatedFormData || JSON.parse(reqRecord.formData || "{}");
+      const { businessRules } = unpackFormSchema(reqRecord.formSchemaSnapshot);
+
+      const beforeRes = await executeServerApiRules({
+        rules: businessRules,
+        trigger: "BEFORE_SUBMIT",
+        formData: nextFormData,
+        applicant: {
+          fullName: reqRecord.applicantName,
+          nationalId: reqRecord.applicantNationalId,
+          accountType: reqRecord.applicantType,
+          email: reqRecord.applicantEmail,
+          phone: reqRecord.applicantPhone,
+          orgName: reqRecord.applicantOrgName,
+          crNumber: reqRecord.applicantCrNumber,
+        },
+        requestMeta: {
+          id: reqRecord.id,
+          requestNumber: reqRecord.requestNumber,
+        },
+      });
+
+      if (beforeRes.blocked) {
+        return NextResponse.json(
+          { error: beforeRes.errorMessage || "تعذر إعادة إرسال الطلب بناءً على نتيجة التحقق الخارجي." },
+          { status: 400 }
+        );
+      }
+
       const stages = reqRecord.service.workflow?.stages || [];
       const currentSmStage = reqRecord.currentStageCode
         ? stages.find((s) => s.code === reqRecord.currentStageCode)
@@ -225,7 +256,7 @@ export async function POST(
       await prisma.serviceRequest.update({
         where: { id },
         data: {
-          formData: JSON.stringify(updatedFormData || JSON.parse(reqRecord.formData || "{}")),
+          formData: JSON.stringify(nextFormData),
           status: "IN_PROGRESS",
           returnReason: null,
           ...(reviewStage

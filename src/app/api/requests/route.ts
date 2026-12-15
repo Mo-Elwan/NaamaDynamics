@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { serializeRequest } from "@/lib/serializers";
 import { advanceWorkflow } from "@/lib/workflow-engine";
+import { unpackFormSchema } from "@/lib/rules-engine";
+import { executeServerApiRules } from "@/lib/server-api-rules";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -55,6 +57,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "الخدمة غير موجودة" }, { status: 404 });
     }
 
+    const { businessRules } = unpackFormSchema(service.formSchema);
+
+    // 1. Server-side BEFORE_SUBMIT API Gate (blocks saving if API returns error)
+    const beforeApiRes = await executeServerApiRules({
+      rules: businessRules,
+      trigger: "BEFORE_SUBMIT",
+      formData: formData || {},
+      applicant,
+    });
+    if (beforeApiRes.blocked) {
+      return NextResponse.json(
+        { error: beforeApiRes.errorMessage || "تعذر حفظ الطلب بناءً على نتيجة التحقق الخارجي." },
+        { status: 400 }
+      );
+    }
+
     const requestNumber = String(Math.floor(100000 + Math.random() * 899999));
 
     // If service uses a State-Machine Workflow, initialize at its start stage
@@ -79,7 +97,7 @@ export async function POST(request: NextRequest) {
         formData: JSON.stringify(formData || {}),
         formSchemaSnapshot: service.formSchema,
         workflowSnapshot: service.workflowSteps,
-        integrationOutputs: JSON.stringify({}),
+        integrationOutputs: JSON.stringify(beforeApiRes.integrationOutputsPatch || {}),
         currentStepIndex: 0,
         currentStageCode: startStage?.code || null,
         currentStageName: startStage?.nameAr || null,
@@ -99,6 +117,77 @@ export async function POST(request: NextRequest) {
         comment: "تم تقديم الطلب بنجاح والموافقة على اتفاقية الاستخدام عبر نفاذ.",
       },
     });
+
+    // Log BEFORE_SUBMIT API executions
+    for (const apiLog of beforeApiRes.logs) {
+      await prisma.requestLog.create({
+        data: {
+          requestId: created.id,
+          stepIndex: -1,
+          stepName: `قبل الإرسال: ${apiLog.ruleName}`,
+          stepType: "WSO2",
+          actorName: "محرك قواعد الأعمال (WSO2)",
+          actorRole: "تكامل آلي قبل الحفظ",
+          action: apiLog.ok ? "WSO2_SUCCESS" : "WSO2_FAILED",
+          comment: apiLog.message,
+          payloadSnapshot: JSON.stringify({
+            endpoint: apiLog.endpointPath,
+            gateway: apiLog.gateway,
+            request: apiLog.requestPayload,
+            response: apiLog.responseBody,
+          }),
+        },
+      });
+    }
+
+    // 2. Server-side AFTER_SUBMIT API Hooks (with generated requestNumber!)
+    const afterApiRes = await executeServerApiRules({
+      rules: businessRules,
+      trigger: "AFTER_SUBMIT",
+      formData: formData || {},
+      applicant,
+      requestMeta: {
+        id: created.id,
+        requestNumber: created.requestNumber,
+        serviceCode: service.code,
+        serviceName: service.name,
+      },
+    });
+
+    if (
+      Object.keys(afterApiRes.integrationOutputsPatch).length > 0 ||
+      afterApiRes.logs.length > 0
+    ) {
+      const mergedOutputs = {
+        ...beforeApiRes.integrationOutputsPatch,
+        ...afterApiRes.integrationOutputsPatch,
+      };
+      await prisma.serviceRequest.update({
+        where: { id: created.id },
+        data: { integrationOutputs: JSON.stringify(mergedOutputs) },
+      });
+
+      for (const apiLog of afterApiRes.logs) {
+        await prisma.requestLog.create({
+          data: {
+            requestId: created.id,
+            stepIndex: -1,
+            stepName: `بعد الإرسال: ${apiLog.ruleName}`,
+            stepType: "WSO2",
+            actorName: "محرك قواعد الأعمال (WSO2)",
+            actorRole: "تكامل آلي بعد الحفظ",
+            action: apiLog.ok ? "WSO2_SUCCESS" : "WSO2_FAILED",
+            comment: apiLog.message,
+            payloadSnapshot: JSON.stringify({
+              endpoint: apiLog.endpointPath,
+              gateway: apiLog.gateway,
+              request: apiLog.requestPayload,
+              response: apiLog.responseBody,
+            }),
+          },
+        });
+      }
+    }
 
     // If using State-Machine Workflow without leading legacy WSO2 steps, return directly
     if (startStage) {

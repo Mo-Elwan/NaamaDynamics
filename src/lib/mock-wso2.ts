@@ -117,6 +117,123 @@ export async function dispatchMockWso2(
     };
   }
 
+  if (normalized.includes("deed-verify")) {
+    const deedNo = String(payload.deedNumber || payload.deed_number || "").trim();
+    if (deedNo.startsWith("000")) {
+      return {
+        ok: true,
+        statusCode: 200,
+        gateway: "WSO2 API Manager 4.3 -> MOJ Real Estate Deeds",
+        latencyMs: Date.now() - start,
+        body: {
+          success: false,
+          transactionId: `WSO2-DEED-${Math.floor(100000 + Math.random() * 900000)}`,
+          data: {
+            valid: false,
+            deedNumber: deedNo,
+            errorMessage:
+              "عذراً، رقم الصك المدخل غير ساري أو لا يعود لمقدم الطلب في نظام وزارة العدل. يرجى التحقق من رقم الصك.",
+          },
+        },
+      };
+    }
+    return {
+      ok: true,
+      statusCode: 200,
+      gateway: "WSO2 API Manager 4.3 -> MOJ Real Estate Deeds",
+      latencyMs: Date.now() - start,
+      body: {
+        success: true,
+        transactionId: `WSO2-DEED-${Math.floor(100000 + Math.random() * 900000)}`,
+        data: {
+          valid: true,
+          deedNumber: deedNo || "310114025891",
+          ownerName: payload.applicantName || "عبدالله عبدالرحمن الدخيل",
+          deedArea: "6500",
+          deedStatus: "صك إلكتروني ساري وموثق",
+        },
+      },
+    };
+  }
+
+  if (normalized.includes("pre-submit-eligibility")) {
+    const projectName = String(payload.projectName || payload.project_name || "");
+    const deedNo = String(payload.deedNumber || payload.deed_number || "");
+    if (projectName.includes("مخالف") || deedNo.startsWith("999")) {
+      return {
+        ok: true,
+        statusCode: 200,
+        gateway: "WSO2 API Manager 4.3 -> MEWA Eligibility Gate",
+        latencyMs: Date.now() - start,
+        body: {
+          success: false,
+          transactionId: `WSO2-ELIG-${Math.floor(100000 + Math.random() * 900000)}`,
+          data: {
+            eligible: false,
+            errorMessage:
+              "تعذر حفظ الطلب: يوجد طلب مماثل مفتوح حالياً أو مخالفة قائمة على هذا الموقع في أنظمة الوزارة.",
+          },
+        },
+      };
+    }
+    return {
+      ok: true,
+      statusCode: 200,
+      gateway: "WSO2 API Manager 4.3 -> MEWA Eligibility Gate",
+      latencyMs: Date.now() - start,
+      body: {
+        success: true,
+        transactionId: `WSO2-ELIG-${Math.floor(100000 + Math.random() * 900000)}`,
+        data: {
+          eligible: true,
+          clearanceRef: `ELIG-2026-${Math.floor(1000 + Math.random() * 8999)}`,
+          message: "المستفيد مؤهل ولا توجد مخالفات أو طلبات مكررة.",
+        },
+      },
+    };
+  }
+
+  if (normalized.includes("post-submit-sadad")) {
+    const reqNo = String(payload.requestNumber || "2026-00000");
+    return {
+      ok: true,
+      statusCode: 200,
+      gateway: "WSO2 API Manager 4.3 -> SADAD Billing Gateway",
+      latencyMs: Date.now() - start,
+      body: {
+        success: true,
+        transactionId: `WSO2-SADAD-${Math.floor(100000 + Math.random() * 900000)}`,
+        data: {
+          issued: true,
+          requestNumber: reqNo,
+          invoiceNumber: `SADAD-1448-${Math.floor(100000 + Math.random() * 899999)}`,
+          amount: "250 ريال",
+          status: "تم إصدار فاتورة سداد بنجاح",
+        },
+      },
+    };
+  }
+
+  if (normalized.includes("fetch-livestock")) {
+    return {
+      ok: true,
+      statusCode: 200,
+      gateway: "WSO2 API Manager 4.3 -> Anaam Livestock Registry",
+      latencyMs: Date.now() - start,
+      body: {
+        success: true,
+        transactionId: `WSO2-ANIM-${Math.floor(100000 + Math.random() * 900000)}`,
+        data: {
+          found: true,
+          animals: [
+            { animal_type: "إبل", animal_count: "35" },
+            { animal_type: "أغنام", animal_count: "120" },
+          ],
+        },
+      },
+    };
+  }
+
   // Generic dynamic WSO2 mock response for any custom endpoint defined by Admin
   return {
     ok: true,

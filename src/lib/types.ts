@@ -150,6 +150,13 @@ export interface BusinessRuleCondition {
   value: string;
 }
 
+export type RuleTrigger =
+  | "ON_LOAD"
+  | "ON_FIELD_CHANGE"
+  | "ON_STEP_NEXT"
+  | "BEFORE_SUBMIT"
+  | "AFTER_SUBMIT";
+
 export type RuleActionType =
   | "SHOW"
   | "HIDE"
@@ -161,9 +168,30 @@ export type RuleActionType =
   | "CALCULATE"
   | "CLEAR_VALUE"
   | "SHOW_ERROR"
-  | "SHOW_WARNING";
+  | "SHOW_WARNING"
+  | "CALL_API";
 
 export type RuleTargetType = "SECTION" | "FIELD" | "STEP";
+
+export interface ApiResponseFieldMapping {
+  sourcePath: string; // e.g. "data.ownerName" or "data.animals"
+  targetKey: string; // field key, repeatable section id, or output key
+  targetKind?: "FIELD" | "REPEATABLE_SECTION" | "OUTPUT";
+  label?: string; // display label when saved to integrationOutputs
+}
+
+export interface ApiCallConfig {
+  connectorId?: string;
+  endpointPath: string;
+  httpMethod?: "POST" | "GET";
+  requestBodyTemplate?: string;
+  successPath?: string; // e.g. "data.valid" or "data.eligible"
+  successValue?: string; // default "true"
+  errorMessagePath?: string; // e.g. "data.errorMessage"
+  fallbackErrorMessage?: string;
+  onFailurePolicy: "BLOCK" | "WARN_ONLY";
+  responseMappings: ApiResponseFieldMapping[];
+}
 
 export interface BusinessRuleAction {
   id: string;
@@ -171,6 +199,7 @@ export interface BusinessRuleAction {
   targetType: RuleTargetType;
   targetId: string;
   value?: string;
+  apiConfig?: ApiCallConfig;
 }
 
 export interface BusinessRule {
@@ -178,6 +207,9 @@ export interface BusinessRule {
   name: string;
   description?: string;
   enabled: boolean;
+  trigger?: RuleTrigger; // defaults to "ON_FIELD_CHANGE"
+  triggerStepId?: string; // optional step filter for ON_STEP_NEXT
+  triggerFieldKey?: string; // optional field filter for ON_FIELD_CHANGE CALL_API
   logic: "AND" | "OR";
   conditions: BusinessRuleCondition[];
   actions: BusinessRuleAction[];
