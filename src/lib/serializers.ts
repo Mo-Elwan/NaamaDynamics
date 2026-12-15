@@ -78,6 +78,8 @@ export function serializeRequest(
     businessRulesSnapshot: unpackedSnapshot.businessRules,
     workflowSnapshot: safeParse(r.workflowSnapshot, []),
     integrationOutputs: safeParse(r.integrationOutputs, {}),
+    stageFormData: safeParse(r.stageFormData, {}),
+    assignedToUser: r.assignedToUser ?? null,
     currentStepIndex: r.currentStepIndex,
     currentStageCode: r.currentStageCode,
     currentStageName: r.currentStageName,

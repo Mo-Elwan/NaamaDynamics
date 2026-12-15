@@ -247,6 +247,46 @@ export interface ParsedService {
   _count?: { requests: number };
 }
 
+export type StageFieldType =
+  | "text"
+  | "textarea"
+  | "number"
+  | "date"
+  | "time"
+  | "datetime"
+  | "select"
+  | "checkbox"
+  | "file"
+  | "map"
+  | "group_user";
+
+export interface StageFormField {
+  id: string;
+  key: string;
+  label: string;
+  type: StageFieldType;
+  required: boolean;
+  options?: string[];
+  groupId?: string; // for type === "group_user"
+  assignNextStage?: boolean; // optional dynamic assignment to selected employee
+  visibleToBeneficiary?: boolean; // show this internal field value to external beneficiary (e.g. visit date)
+  placeholder?: string;
+}
+
+export interface StageFormSubmission {
+  stageCode: string;
+  stageName: string;
+  actorName: string;
+  submittedAt: string;
+  fields: Array<{
+    key: string;
+    label: string;
+    type: StageFieldType;
+    value: unknown;
+    visibleToBeneficiary?: boolean;
+  }>;
+}
+
 export interface ParsedRequest {
   id: string;
   requestNumber: string;
@@ -268,6 +308,8 @@ export interface ParsedRequest {
   businessRulesSnapshot: BusinessRule[];
   workflowSnapshot: WorkflowStepDef[];
   integrationOutputs: Record<string, { label: string; value: unknown; stepName: string }>;
+  stageFormData: Record<string, StageFormSubmission>;
+  assignedToUser?: string | null;
   currentStepIndex: number;
   currentStageCode?: string | null;
   currentStageName?: string | null;

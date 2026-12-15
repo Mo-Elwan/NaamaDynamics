@@ -4,7 +4,11 @@ import { serializeRequest } from "@/lib/serializers";
 import { advanceWorkflow } from "@/lib/workflow-engine";
 import { unpackFormSchema } from "@/lib/rules-engine";
 import { executeServerApiRules } from "@/lib/server-api-rules";
-import type { WorkflowStepDef } from "@/lib/types";
+import type {
+  WorkflowStepDef,
+  StageFormField,
+  StageFormSubmission,
+} from "@/lib/types";
 
 export async function POST(
   request: NextRequest,
@@ -13,7 +17,15 @@ export async function POST(
   try {
     const { id } = await context.params;
     const body = await request.json();
-    const { action, transitionId, comment, actorName, actorRole, updatedFormData } = body;
+    const {
+      action,
+      transitionId,
+      comment,
+      actorName,
+      actorRole,
+      updatedFormData,
+      stageFormValues,
+    } = body;
 
     const reqRecord = await prisma.serviceRequest.findUnique({
       where: { id },
@@ -99,6 +111,96 @@ export async function POST(
         nextStatus = "COMPLETED";
       }
 
+      let stageFields: StageFormField[] = [];
+      try {
+        stageFields = JSON.parse(transition.fromStage.stageFormSchema || "[]");
+      } catch {
+        stageFields = [];
+      }
+
+      const incomingStageValues: Record<string, unknown> =
+        stageFormValues && typeof stageFormValues === "object"
+          ? (stageFormValues as Record<string, unknown>)
+          : {};
+
+      // Validate required stage form fields on forward transitions (skip on reject/return/hold)
+      if (!isReturnAction && !isRejectAction && !isHoldAction && stageFields.length > 0) {
+        for (const fld of stageFields) {
+          if (!fld.required) continue;
+          const val = incomingStageValues[fld.key];
+          const isEmpty =
+            val === undefined ||
+            val === null ||
+            val === "" ||
+            (Array.isArray(val) && val.length === 0) ||
+            (fld.type === "checkbox" && val !== true);
+          if (isEmpty) {
+            return NextResponse.json(
+              { error: `الحقل "${fld.label}" مطلوب في نموذج هذه المرحلة.` },
+              { status: 400 }
+            );
+          }
+        }
+      }
+
+      let existingStageFormData: Record<string, StageFormSubmission> = {};
+      try {
+        existingStageFormData = JSON.parse(reqRecord.stageFormData || "{}");
+      } catch {
+        existingStageFormData = {};
+      }
+
+      let dynamicallyAssignedUser: string | null = null;
+      if (stageFields.length > 0) {
+        const submittedFields = stageFields
+          .filter((fld) => {
+            const v = incomingStageValues[fld.key];
+            return v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && v.length === 0);
+          })
+          .map((fld) => {
+            const val = incomingStageValues[fld.key];
+            if (fld.type === "group_user" && fld.assignNextStage && val) {
+              dynamicallyAssignedUser = String(val);
+            }
+            return {
+              key: fld.key,
+              label: fld.label,
+              type: fld.type,
+              value: val,
+              visibleToBeneficiary: Boolean(fld.visibleToBeneficiary),
+            };
+          });
+
+        if (submittedFields.length > 0) {
+          existingStageFormData[transition.fromStage.code] = {
+            stageCode: transition.fromStage.code,
+            stageName: transition.fromStage.nameAr,
+            actorName: actorName || "موظف المعالجة",
+            submittedAt: new Date().toISOString(),
+            fields: submittedFields,
+          };
+        }
+      }
+
+      // Optional dynamic assignment: update if selected on a field with assignNextStage=true,
+      // clear when returning to beneficiary / rejecting / completing, otherwise clear previous stage's assignment
+      let nextAssignedToUser: string | null = null;
+      if (!isReturnAction && !isRejectAction && !isCompleteAction) {
+        nextAssignedToUser = dynamicallyAssignedUser || null;
+      }
+
+      const logCommentParts: string[] = [];
+      if (comment?.trim()) {
+        logCommentParts.push(comment.trim());
+      } else {
+        logCommentParts.push(
+          `تم تنفيذ الإجراء "${transition.actionNameAr}" والانتقال إلى "${targetName}".`
+        );
+      }
+      if (dynamicallyAssignedUser) {
+        logCommentParts.push(`تم إسناد المرحلة التالية تلقائياً إلى: ${dynamicallyAssignedUser}`);
+      }
+
       await prisma.requestLog.create({
         data: {
           requestId: id,
@@ -108,9 +210,7 @@ export async function POST(
           actorName: actorName || "موظف المعالجة",
           actorRole: actorRole || "مجموعة موظفين",
           action: transition.actionCode,
-          comment:
-            comment?.trim() ||
-            `تم تنفيذ الإجراء "${transition.actionNameAr}" والانتقال إلى "${targetName}".`,
+          comment: logCommentParts.join(" — "),
         },
       });
 
@@ -121,6 +221,8 @@ export async function POST(
           currentStageName: targetName,
           status: nextStatus,
           returnReason: nextStatus === "RETURNED_FOR_EDIT" ? comment || "يرجى استكمال البيانات" : null,
+          stageFormData: JSON.stringify(existingStageFormData),
+          assignedToUser: nextAssignedToUser,
         },
         include: { logs: { orderBy: { createdAt: "asc" } } },
       });

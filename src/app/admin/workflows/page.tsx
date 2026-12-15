@@ -22,6 +22,8 @@ import {
   Check,
 } from "lucide-react";
 
+import StageFormBuilder from "@/components/StageFormBuilder";
+
 interface GroupItem {
   id: string;
   code: string;
@@ -55,6 +57,7 @@ interface StageItem {
   allowApplicantCancel: boolean;
   isActive: boolean;
   wso2EndpointPath?: string | null;
+  stageFormSchema?: string;
   transitions: TransitionItem[];
   actors: Array<{ id: string; groupId: string; group: GroupItem }>;
 }
@@ -1185,6 +1188,17 @@ export default function AdminWorkflowsPage() {
                           )}
                         </div>
                       </div>
+                    )}
+
+                    {/* Section 3: Stage-Bound Employee Form Designer */}
+                    {selectedStage.actorType === "EMPLOYEE_GROUP" && !selectedStage.isEnd && (
+                      <StageFormBuilder
+                        stageId={selectedStage.id}
+                        stageName={selectedStage.nameAr}
+                        initialSchemaJson={selectedStage.stageFormSchema}
+                        groups={groups}
+                        onSaved={() => loadAll(selectedWf.id, selectedStage.id)}
+                      />
                     )}
 
                     {selectedStage.actorType === "WSO2" && (

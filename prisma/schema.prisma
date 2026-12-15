@@ -98,6 +98,7 @@ model WorkflowStage {
   wso2EndpointPath     String?
   wso2RequestTemplate  String?
   wso2ResponseMapping  String?
+  stageFormSchema      String            @default("[]") // JSON array of StageFormField for employee task forms
   transitions          StageTransition[]
   actors               StageActor[]
 
@@ -208,6 +209,8 @@ model ServiceRequest {
   formSchemaSnapshot  String       @default("[]") // JSON array of FormStep
   workflowSnapshot    String       @default("[]") // JSON array of WorkflowStepDef or State-Machine stages
   integrationOutputs  String       @default("{}") // JSON object of WSO2 outputs
+  stageFormData       String       @default("{}") // JSON map of stageCode -> StageFormSubmission
+  assignedToUser      String?      // Optional dynamic employee assignment from previous stage
   currentStepIndex    Int          @default(0)
   currentStageCode    String?
   currentStageName    String?

@@ -34,6 +34,9 @@ export async function POST(request: NextRequest) {
         wso2ConnectorId: body.wso2ConnectorId || null,
         wso2EndpointPath: body.wso2EndpointPath || null,
         wso2RequestTemplate: body.wso2RequestTemplate || null,
+        stageFormSchema: body.stageFormSchema
+          ? JSON.stringify(body.stageFormSchema)
+          : "[]",
       },
       include: { transitions: true, actors: { include: { group: true } } },
     });
@@ -64,6 +67,12 @@ export async function PUT(request: NextRequest) {
         wso2ConnectorId: body.wso2ConnectorId ?? undefined,
         wso2EndpointPath: body.wso2EndpointPath ?? undefined,
         wso2RequestTemplate: body.wso2RequestTemplate ?? undefined,
+        stageFormSchema:
+          body.stageFormSchema !== undefined
+            ? typeof body.stageFormSchema === "string"
+              ? body.stageFormSchema
+              : JSON.stringify(body.stageFormSchema)
+            : undefined,
       },
     });
     return NextResponse.json(updated);

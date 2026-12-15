@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
 import {
   CheckCircle2,
@@ -19,11 +20,17 @@ import {
   ArrowRight,
   User,
   Inbox,
+  ClipboardList,
+  Eye,
 } from "lucide-react";
-import type { ParsedRequest } from "@/lib/types";
+import type { ParsedRequest, StageFormField } from "@/lib/types";
 import { BENEFICIARY_LABELS, REQUEST_STATUS_META } from "@/lib/types";
 import { evaluateBusinessRules } from "@/lib/rules-engine";
 import { MapValueDisplay } from "@/components/MapValueDisplay";
+
+const MapPickerField = dynamic(() => import("@/components/MapPickerField"), {
+  ssr: false,
+});
 
 interface ActiveTransition {
   id: string;
@@ -52,6 +59,18 @@ const TRANSITION_BTN_CLASS: Record<string, string> = {
   indigo: "bg-indigo-600 hover:bg-indigo-700 text-white",
 };
 
+interface EmployeeGroupWithMembers {
+  id: string;
+  code: string;
+  nameAr: string;
+  members: Array<{
+    id: string;
+    username: string;
+    displayName: string;
+    role?: string;
+  }>;
+}
+
 export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
   const params = useParams<{ id: string }>();
   const isAdmin = mode === "admin";
@@ -60,6 +79,8 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
     (ParsedRequest & {
       activeTransitions?: ActiveTransition[];
       stateMachineStages?: StateMachineStage[];
+      currentStageFormSchema?: StageFormField[];
+      employeeGroups?: EmployeeGroupWithMembers[];
     }) | null
   >(null);
   const [loading, setLoading] = useState(true);
@@ -67,6 +88,7 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
   const [actorName, setActorName] = useState("م. سلمان الحربي");
   const [busy, setBusy] = useState(false);
   const [editFormData, setEditFormData] = useState<Record<string, unknown>>({});
+  const [stageFormValues, setStageFormValues] = useState<Record<string, unknown>>({});
   const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
 
   const loadRequest = useCallback(async () => {
@@ -76,9 +98,12 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
         const parsed = (await res.json()) as ParsedRequest & {
           activeTransitions?: ActiveTransition[];
           stateMachineStages?: StateMachineStage[];
+          currentStageFormSchema?: StageFormField[];
+          employeeGroups?: EmployeeGroupWithMembers[];
         };
         setReqData(parsed);
         setEditFormData(parsed.formData || {});
+        setStageFormValues({});
       }
     } finally {
       setLoading(false);
@@ -98,6 +123,39 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
       alert(`الإجراء "${transition.actionNameAr}" يتطلب كتابة تعليق للمستفيد أولاً.`);
       return;
     }
+
+    // Validate required stage form fields on forward transitions (skip on reject/return/hold)
+    if (action === "TRANSITION" && transition) {
+      const codeUpper = (transition.actionCode || "").toUpperCase();
+      const nameAr = transition.actionNameAr || "";
+      const isNegativeOrReturn =
+        transition.actionColor === "red" ||
+        codeUpper.includes("REJECT") ||
+        codeUpper.includes("RETURN") ||
+        codeUpper.includes("HOLD") ||
+        nameAr.includes("رفض") ||
+        nameAr.includes("إرجاع") ||
+        nameAr.includes("ارجاع") ||
+        nameAr.includes("تعليق");
+
+      if (!isNegativeOrReturn && reqData.currentStageFormSchema?.length) {
+        for (const fld of reqData.currentStageFormSchema) {
+          if (!fld.required) continue;
+          const val = stageFormValues[fld.key];
+          const isEmpty =
+            val === undefined ||
+            val === null ||
+            val === "" ||
+            (Array.isArray(val) && val.length === 0) ||
+            (fld.type === "checkbox" && val !== true);
+          if (isEmpty) {
+            alert(`يرجى تعبئة الحقل الإلزامي في نموذج المرحلة: "${fld.label}"`);
+            return;
+          }
+        }
+      }
+    }
+
     setBusy(true);
     try {
       const currentStep = reqData.workflowSnapshot[reqData.currentStepIndex];
@@ -111,6 +169,7 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
           actorName,
           actorRole: currentStep?.assignedRole || "موظف المعالجة",
           updatedFormData: action === "RESUBMIT" ? editFormData : undefined,
+          stageFormValues: action === "TRANSITION" ? stageFormValues : undefined,
         }),
       });
       if (!res.ok) {
@@ -120,6 +179,7 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
       }
       await loadRequest();
       setComment("");
+      setStageFormValues({});
     } finally {
       setBusy(false);
     }
@@ -184,7 +244,13 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
               </span>
             </div>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              {reqData.assignedToUser && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-indigo-50 border border-indigo-200 text-indigo-800">
+                  <UserCheck className="w-3.5 h-3.5 text-indigo-600" />
+                  مسندة إلى: {reqData.assignedToUser}
+                </span>
+              )}
               <span
                 className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-bold ${statusMeta.bg} ${statusMeta.text}`}
               >
@@ -489,6 +555,196 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
                   />
                 </div>
 
+                {/* Stage-Bound Dynamic Employee Form */}
+                {reqData.currentStageFormSchema && reqData.currentStageFormSchema.length > 0 && (
+                  <div className="bg-white rounded-xl border border-emerald-200 p-4 space-y-3.5">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                      <h3 className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                        <ClipboardList className="w-4 h-4 text-[#1B8354]" />
+                        نموذج بيانات المرحلة ({reqData.currentStageName})
+                      </h3>
+                      <span className="text-[10px] text-slate-500">
+                        تُحفظ هذه البيانات تلقائياً عند تنفيذ الإجراء
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      {reqData.currentStageFormSchema.map((fld) => {
+                        const val = stageFormValues[fld.key];
+                        const isWide =
+                          fld.type === "textarea" ||
+                          fld.type === "map" ||
+                          fld.type === "file";
+
+                        // Collect group members for group_user
+                        const allGroups = reqData.employeeGroups || [];
+                        const targetGroup = fld.groupId
+                          ? allGroups.find((g) => g.id === fld.groupId || g.code === fld.groupId)
+                          : null;
+                        const members = targetGroup
+                          ? targetGroup.members
+                          : allGroups.flatMap((g) => g.members);
+                        // Deduplicate members by displayName
+                        const uniqueMembers = Array.from(
+                          new Map(members.map((m) => [m.displayName, m])).values()
+                        );
+
+                        return (
+                          <div
+                            key={fld.id}
+                            className={isWide ? "md:col-span-2 space-y-1" : "space-y-1"}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-1">
+                              <label className="block text-xs font-bold text-slate-800">
+                                {fld.label}
+                                {fld.required && <span className="text-rose-600 mr-1">*</span>}
+                              </label>
+                              <div className="flex items-center gap-1.5">
+                                {fld.visibleToBeneficiary && (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-[10px] font-bold text-sky-700">
+                                    <Eye className="w-2.5 h-2.5" />
+                                    يظهر للمستفيد
+                                  </span>
+                                )}
+                                {fld.type === "group_user" && fld.assignNextStage && (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-[10px] font-bold text-indigo-700">
+                                    <UserCheck className="w-2.5 h-2.5" />
+                                    إسناد تلقائي للمرحلة التالية
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {fld.type === "textarea" ? (
+                              <textarea
+                                rows={3}
+                                value={String(val ?? "")}
+                                onChange={(e) =>
+                                  setStageFormValues((prev) => ({
+                                    ...prev,
+                                    [fld.key]: e.target.value,
+                                  }))
+                                }
+                                placeholder={fld.placeholder || "أدخل التفاصيل..."}
+                                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#1B8354]"
+                              />
+                            ) : fld.type === "select" ? (
+                              <select
+                                value={String(val ?? "")}
+                                onChange={(e) =>
+                                  setStageFormValues((prev) => ({
+                                    ...prev,
+                                    [fld.key]: e.target.value,
+                                  }))
+                                }
+                                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#1B8354]"
+                              >
+                                <option value="">-- اختر --</option>
+                                {(fld.options || []).map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : fld.type === "group_user" ? (
+                              <select
+                                value={String(val ?? "")}
+                                onChange={(e) =>
+                                  setStageFormValues((prev) => ({
+                                    ...prev,
+                                    [fld.key]: e.target.value,
+                                  }))
+                                }
+                                className="w-full px-3 py-2 rounded-lg border border-indigo-300 bg-white text-xs focus:outline-none focus:border-indigo-600"
+                              >
+                                <option value="">-- اختر الموظف المختص --</option>
+                                {uniqueMembers.map((m) => (
+                                  <option key={m.username} value={m.displayName}>
+                                    {m.displayName}
+                                    {m.role ? ` (${m.role})` : ""}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : fld.type === "checkbox" ? (
+                              <label className="inline-flex items-center gap-2 cursor-pointer text-xs text-slate-700 pt-1">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(val)}
+                                  onChange={(e) =>
+                                    setStageFormValues((prev) => ({
+                                      ...prev,
+                                      [fld.key]: e.target.checked,
+                                    }))
+                                  }
+                                  className="accent-[#1B8354] w-4 h-4"
+                                />
+                                <span>{fld.placeholder || "تأكيد"}</span>
+                              </label>
+                            ) : fld.type === "file" ? (
+                              <div className="space-y-1">
+                                <input
+                                  type="file"
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    if (f) {
+                                      setStageFormValues((prev) => ({
+                                        ...prev,
+                                        [fld.key]: f.name,
+                                      }));
+                                    }
+                                  }}
+                                  className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs file:ml-3 file:py-1 file:px-3 file:rounded file:border-0 file:bg-[#F0F7F4] file:text-[#146C43] file:font-bold"
+                                />
+                                {Boolean(val) && (
+                                  <div className="text-[11px] text-[#146C43] font-semibold">
+                                    الملف المرفق: {String(val)}
+                                  </div>
+                                )}
+                              </div>
+                            ) : fld.type === "map" ? (
+                              <MapPickerField
+                                label={fld.label}
+                                required={fld.required}
+                                allowMultiple={false}
+                                value={val}
+                                onChange={(nextVal) =>
+                                  setStageFormValues((prev) => ({
+                                    ...prev,
+                                    [fld.key]: nextVal,
+                                  }))
+                                }
+                              />
+                            ) : (
+                              <input
+                                type={
+                                  fld.type === "datetime"
+                                    ? "datetime-local"
+                                    : fld.type === "date"
+                                      ? "date"
+                                      : fld.type === "time"
+                                        ? "time"
+                                        : fld.type === "number"
+                                          ? "number"
+                                          : "text"
+                                }
+                                value={String(val ?? "")}
+                                onChange={(e) =>
+                                  setStageFormValues((prev) => ({
+                                    ...prev,
+                                    [fld.key]: e.target.value,
+                                  }))
+                                }
+                                placeholder={fld.placeholder || ""}
+                                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#1B8354]"
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 <textarea
                   rows={2}
                   value={comment}
@@ -667,6 +923,94 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
               </div>
             </div>
           )}
+
+          {/* COMPLETED STAGE FORMS (Internal Employee Forms / Visit Reports / Decisions) */}
+          {(() => {
+            const submissions = Object.values(reqData.stageFormData || {})
+              .map((sub) => ({
+                ...sub,
+                fields: isAdmin
+                  ? sub.fields
+                  : sub.fields.filter((f) => f.visibleToBeneficiary),
+              }))
+              .filter((sub) => sub.fields.length > 0);
+
+            if (submissions.length === 0) return null;
+
+            return (
+              <div className="bg-white rounded-xl border border-emerald-200 overflow-hidden">
+                <div className="bg-[#F0F7F4] px-5 py-3.5 border-b border-emerald-200 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ClipboardList className="w-4 h-4 text-[#1B8354]" />
+                    <h2 className="text-sm font-bold text-[#146C43]">
+                      {isAdmin
+                        ? "النماذج والتقارير المعبّأة في مراحل المعالجة"
+                        : "تحديثات المعالجة والزيارات الميدانية"}
+                    </h2>
+                  </div>
+                  <span className="text-[11px] font-bold text-[#146C43] bg-white px-2.5 py-0.5 rounded-full border border-emerald-200">
+                    {submissions.length} {submissions.length === 1 ? "مرحلة" : "مراحل"}
+                  </span>
+                </div>
+                <div className="p-5 space-y-5 text-xs">
+                  {submissions.map((sub) => (
+                    <div
+                      key={sub.stageCode}
+                      className="rounded-xl border border-slate-200 bg-slate-50/60 overflow-hidden"
+                    >
+                      <div className="px-4 py-2.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-extrabold text-slate-900">{sub.stageName}</span>
+                        <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                          {isAdmin && <span>بواسطة: {sub.actorName}</span>}
+                          {isAdmin && <span>•</span>}
+                          <span className="font-mono">
+                            {new Date(sub.submittedAt).toLocaleString("ar-SA")}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {sub.fields.map((fld) => (
+                          <div
+                            key={fld.key}
+                            className={`p-3 rounded-lg bg-white border border-slate-200 ${
+                              fld.type === "textarea" || fld.type === "map"
+                                ? "sm:col-span-2"
+                                : ""
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                              <span className="text-slate-500 font-semibold">{fld.label}</span>
+                              {isAdmin && fld.visibleToBeneficiary && (
+                                <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-sky-700 bg-sky-50 px-1.5 py-0.5 rounded">
+                                  <Eye className="w-2.5 h-2.5" />
+                                  ظاهر للمستفيد
+                                </span>
+                              )}
+                            </div>
+                            {fld.type === "map" ? (
+                              <MapValueDisplay value={fld.value} />
+                            ) : fld.type === "checkbox" ? (
+                              <div className="font-bold text-slate-900">
+                                {fld.value ? "نعم" : "لا"}
+                              </div>
+                            ) : fld.type === "datetime" && typeof fld.value === "string" ? (
+                              <div className="font-bold text-slate-900 font-mono">
+                                {fld.value.replace("T", " ")}
+                              </div>
+                            ) : (
+                              <div className="font-bold text-slate-900 whitespace-pre-wrap">
+                                {String(fld.value ?? "—")}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* SUBMITTED DYNAMIC FORM DATA */}
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
