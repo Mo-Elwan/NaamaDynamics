@@ -28,6 +28,7 @@ import { BENEFICIARY_LABELS, REQUEST_STATUS_META } from "@/lib/types";
 import { evaluateBusinessRules } from "@/lib/rules-engine";
 import { isForwardWorkflowStage } from "@/lib/workflow-utils";
 import { MapValueDisplay } from "@/components/MapValueDisplay";
+import { DynamicServiceApplyWizard } from "@/components/DynamicServiceApplyWizard";
 
 const MapPickerField = dynamic(() => import("@/components/MapPickerField"), {
   ssr: false,
@@ -225,6 +226,18 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
   const currentForwardIndex = currentSmStage
     ? forwardSmStages.findIndex((s) => s.code === currentSmStage.code)
     : -1;
+
+  // External Beneficiary Returned Request: hide internal workflow stages & movement logs,
+  // show ONLY the employee's return reason + the exact same submission wizard pre-filled with request data
+  if (!isAdmin && isReturnedToBeneficiary) {
+    return (
+      <DynamicServiceApplyWizard
+        serviceId={reqData.serviceId}
+        resubmitRequest={reqData}
+        onResubmitted={loadRequest}
+      />
+    );
+  }
 
   return (
     <div className={isAdmin ? "space-y-6" : ""}>
