@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Check,
   CheckCircle2,
@@ -57,6 +58,7 @@ export function DynamicServiceApplyWizard({
   resubmitRequest?: ParsedRequest;
   onResubmitted?: () => Promise<void> | void;
 }) {
+  const router = useRouter();
   const isResubmitMode = Boolean(resubmitRequest);
   const { session: nafathSession, openNafathModal } = useNafath();
 
@@ -87,6 +89,7 @@ export function DynamicServiceApplyWizard({
   const [apiBusy, setApiBusy] = useState(false);
   const [apiBlockingError, setApiBlockingError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [resubmitSuccess, setResubmitSuccess] = useState(false);
   const [submittedRequest, setSubmittedRequest] = useState<ParsedRequest | null>(null);
   const onLoadRanRef = useRef(false);
   const fieldApiTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
@@ -425,13 +428,11 @@ export function DynamicServiceApplyWizard({
           setErrorMsg(err.error || "تعذر إعادة إرسال الطلب");
           return;
         }
-        window.scrollTo({ top: 0, behavior: "smooth" });
-        if (onResubmitted) {
-          await onResubmitted();
-        } else {
-          const updated = (await res.json()) as ParsedRequest;
-          setSubmittedRequest(updated);
-        }
+        setResubmitSuccess(true);
+        setTimeout(() => {
+          setResubmitSuccess(false);
+          router.push("/my-requests");
+        }, 1800);
         return;
       }
 
@@ -565,8 +566,27 @@ export function DynamicServiceApplyWizard({
     );
   }
 
+  void onResubmitted;
+
   return (
     <div>
+      {/* Resubmit Success Confirmation Toast Overlay */}
+      {resubmitSuccess && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border-2 border-[#1B8354]/30 shadow-2xl max-w-md w-full p-7 text-center space-y-3 animate-in fade-in zoom-in-95">
+            <div className="w-16 h-16 mx-auto rounded-full bg-[#E6F4EC] text-[#1B8354] flex items-center justify-center">
+              <CheckCircle2 className="w-9 h-9" />
+            </div>
+            <h2 className="text-xl font-extrabold text-slate-900">
+              تم إعادة إرسال الطلب بنجاح
+            </h2>
+            <p className="text-xs text-slate-600">
+              تم تحديث بيانات الطلب وإعادته للمعالجة، جاري تحويلك إلى صفحة طلباتي...
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Iconic Dark Naama Wizard Header (#182A36) matching screenshots 3, 4, 5 */}
       <section className="bg-[#182A36] text-white relative">
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 pt-0 pb-8">
