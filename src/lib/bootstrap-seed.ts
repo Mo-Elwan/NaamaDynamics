@@ -1,5 +1,6 @@
 import { prisma } from "./prisma";
 import { ensureLookupsSeeded } from "./lookups-seed";
+import { ensureDemoDataSeeded } from "./demo-seed";
 
 let bootstrapped = false;
 
@@ -437,6 +438,9 @@ export async function ensureEnterpriseSeeded() {
       },
     });
   }
+
+  // Seed WSO2 Connectors, 4 Demo Services (with Advanced Editor, Repeatable Tables & Maps), and Sample Requests if empty
+  await ensureDemoDataSeeded(sysByCode, defaultWorkflowId);
 
   bootstrapped = true;
 }
