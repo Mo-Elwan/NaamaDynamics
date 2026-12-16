@@ -59,6 +59,7 @@ interface StageItem {
   isActive: boolean;
   wso2EndpointPath?: string | null;
   stageFormSchema?: string;
+  beneficiaryStatus?: string;
   transitions: TransitionItem[];
   actors: Array<{ id: string; groupId: string; group: GroupItem }>;
 }
@@ -948,23 +949,64 @@ export default function AdminWorkflowsPage() {
                 {selectedStage ? (
                   <>
                     {/* Stage Title Header */}
-                    <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <div className="text-[11px] text-slate-400 font-semibold">
-                          إعدادات المرحلة رقم {selectedStage.order}
+                    <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div className="text-[11px] text-slate-400 font-semibold">
+                            إعدادات المرحلة رقم {selectedStage.order}
+                          </div>
+                          <h2 className="text-lg font-extrabold text-slate-900 mt-0.5">
+                            {selectedStage.nameAr}
+                          </h2>
                         </div>
-                        <h2 className="text-lg font-extrabold text-slate-900 mt-0.5">
-                          {selectedStage.nameAr}
-                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteStage(selectedStage.id)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 font-bold cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          حذف المرحلة
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteStage(selectedStage.id)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 font-bold cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        حذف المرحلة
-                      </button>
+
+                      <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div className="text-xs font-bold text-slate-700">
+                            الحالة الظاهرة للمستفيد الخارجي في هذه المرحلة
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            يرى المستفيد هذه الحالة الموحّدة فقط دون الاطلاع على المراحل الداخلية.
+                          </div>
+                        </div>
+                        <select
+                          value={
+                            selectedStage.beneficiaryStatus ||
+                            (selectedStage.isEnd
+                              ? "COMPLETED"
+                              : selectedStage.actorType === "BENEFICIARY"
+                                ? "RETURNED_TO_BENEFICIARY"
+                                : "UNDER_REVIEW")
+                          }
+                          onChange={async (e) => {
+                            const nextVal = e.target.value;
+                            await fetch("/api/workflows/stages", {
+                              method: "PUT",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                id: selectedStage.id,
+                                beneficiaryStatus: nextVal,
+                              }),
+                            });
+                            await loadAll(selectedWf.id, selectedStage.id);
+                          }}
+                          className="px-3 py-1.5 rounded-lg border border-emerald-300 bg-[#F0F7F4] text-[#146C43] text-xs font-bold cursor-pointer"
+                        >
+                          <option value="UNDER_REVIEW">تحت الإجراء</option>
+                          <option value="RETURNED_TO_BENEFICIARY">تم إرجاع الطلب للمستفيد</option>
+                          <option value="AWAITING_PAYMENT">بانتظار الدفع</option>
+                          <option value="COMPLETED">الطلب مكتمل</option>
+                        </select>
+                      </div>
                     </div>
 
                     {/* Section 1: Stage Actions / Transitions (Visual Rules) */}

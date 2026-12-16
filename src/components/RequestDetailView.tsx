@@ -22,9 +22,15 @@ import {
   Inbox,
   ClipboardList,
   Eye,
+  CreditCard,
+  ShieldCheck,
 } from "lucide-react";
-import type { ParsedRequest, StageFormField } from "@/lib/types";
-import { BENEFICIARY_LABELS, REQUEST_STATUS_META } from "@/lib/types";
+import type { BeneficiaryStatus, ParsedRequest, StageFormField } from "@/lib/types";
+import {
+  BENEFICIARY_LABELS,
+  BENEFICIARY_STATUS_META,
+  REQUEST_STATUS_META,
+} from "@/lib/types";
 import { evaluateBusinessRules } from "@/lib/rules-engine";
 import { isForwardWorkflowStage } from "@/lib/workflow-utils";
 import { MapValueDisplay } from "@/components/MapValueDisplay";
@@ -51,6 +57,7 @@ interface StateMachineStage {
   nameAr: string;
   actorType: string;
   isEnd: boolean;
+  beneficiaryStatus?: string;
 }
 
 const TRANSITION_BTN_CLASS: Record<string, string> = {
@@ -91,6 +98,7 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
   const [busy, setBusy] = useState(false);
   const [editFormData, setEditFormData] = useState<Record<string, unknown>>({});
   const [stageFormValues, setStageFormValues] = useState<Record<string, unknown>>({});
+  const [paymentAmountInput, setPaymentAmountInput] = useState<string>("");
   const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
 
   const loadRequest = useCallback(async () => {
@@ -106,6 +114,9 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
         setReqData(parsed);
         setEditFormData(parsed.formData || {});
         setStageFormValues({});
+        if (parsed.paymentAmount !== null && parsed.paymentAmount !== undefined) {
+          setPaymentAmountInput(String(parsed.paymentAmount));
+        }
       }
     } finally {
       setLoading(false);
@@ -117,7 +128,14 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
   }, [loadRequest]);
 
   const runAction = async (
-    action: "APPROVE" | "REJECT" | "RETURN" | "RESUBMIT" | "RETRY_WSO2" | "TRANSITION",
+    action:
+      | "APPROVE"
+      | "REJECT"
+      | "RETURN"
+      | "RESUBMIT"
+      | "RETRY_WSO2"
+      | "TRANSITION"
+      | "CONFIRM_PAYMENT",
     transition?: ActiveTransition
   ) => {
     if (!reqData) return;
@@ -172,6 +190,10 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
           actorRole: currentStep?.assignedRole || "موظف المعالجة",
           updatedFormData: action === "RESUBMIT" ? editFormData : undefined,
           stageFormValues: action === "TRANSITION" ? stageFormValues : undefined,
+          paymentAmount:
+            action === "TRANSITION" && paymentAmountInput.trim() !== ""
+              ? Number(paymentAmountInput)
+              : undefined,
         }),
       });
       if (!res.ok) {
@@ -217,8 +239,21 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
   const currentSmStage = reqData.currentStageCode
     ? smStages.find((s) => s.code === reqData.currentStageCode)
     : null;
+  const benStatus: BeneficiaryStatus =
+    reqData.beneficiaryStatus ||
+    (reqData.status === "DRAFT"
+      ? "DRAFT"
+      : reqData.status === "RETURNED_FOR_EDIT" || currentSmStage?.actorType === "BENEFICIARY"
+        ? "RETURNED_TO_BENEFICIARY"
+        : reqData.status === "COMPLETED" || reqData.status === "REJECTED"
+          ? "COMPLETED"
+          : "UNDER_REVIEW");
+  const benMeta =
+    BENEFICIARY_STATUS_META[benStatus] || BENEFICIARY_STATUS_META.UNDER_REVIEW;
   const isReturnedToBeneficiary =
-    reqData.status === "RETURNED_FOR_EDIT" || currentSmStage?.actorType === "BENEFICIARY";
+    benStatus === "RETURNED_TO_BENEFICIARY" ||
+    reqData.status === "RETURNED_FOR_EDIT" ||
+    currentSmStage?.actorType === "BENEFICIARY";
   const effectiveStatusKey = isReturnedToBeneficiary ? "RETURNED_FOR_EDIT" : reqData.status;
   const statusMeta = REQUEST_STATUS_META[effectiveStatusKey] || REQUEST_STATUS_META.IN_PROGRESS;
   const currentStep = reqData.workflowSnapshot[reqData.currentStepIndex];
@@ -226,6 +261,16 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
   const currentForwardIndex = currentSmStage
     ? forwardSmStages.findIndex((s) => s.code === currentSmStage.code)
     : -1;
+
+  // External Beneficiary Draft Request: resume exact submission wizard pre-filled
+  if (!isAdmin && benStatus === "DRAFT") {
+    return (
+      <DynamicServiceApplyWizard
+        serviceId={reqData.serviceId}
+        draftRequest={reqData}
+      />
+    );
+  }
 
   // External Beneficiary Returned Request: hide internal workflow stages & movement logs,
   // show ONLY the employee's return reason + the exact same submission wizard pre-filled with request data
@@ -429,106 +474,26 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
                 </div>
               </div>
 
-              <span
-                className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-bold ${statusMeta.bg} ${statusMeta.text}`}
-              >
-                <span className={`w-2 h-2 rounded-full ${statusMeta.dot}`} />
-                {statusMeta.label}
-              </span>
-            </div>
-
-            {/* Workflow Progress Stepper */}
-            <div className="pt-4 border-t border-slate-700/80">
-              <div className="text-xs text-slate-300 mb-4 font-semibold">
-                تسلسل مراحل المعالجة في محرك سير العمل (Workflow Snapshot v{reqData.serviceVersion}):
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {forwardSmStages.length > 0
-                  ? forwardSmStages
-                      .filter(
-                        (st) =>
-                          st.actorType !== "SYSTEM" &&
-                          st.actorType !== "WSO2" &&
-                          !st.nameAr.includes("WSO2") &&
-                          !st.nameAr.includes("التحقق الآلي") &&
-                          !st.nameAr.includes("تكامل")
-                      )
-                      .map((st, idx) => {
-                      const isCurrent = reqData.currentStageCode === st.code;
-                      const origIdx = forwardSmStages.findIndex((x) => x.code === st.code);
-                      const isDone =
-                        reqData.status === "COMPLETED" ||
-                        (currentForwardIndex > -1 && origIdx < currentForwardIndex && !isCurrent);
-                      return (
-                        <div
-                          key={st.id}
-                          className={`p-3.5 rounded-lg border text-xs transition ${
-                            isCurrent
-                              ? st.actorType === "BENEFICIARY"
-                                ? "bg-amber-500/20 border-amber-400 text-amber-100 ring-1 ring-amber-400"
-                                : "bg-white/10 border-[#4ADE80] text-white ring-1 ring-[#4ADE80]"
-                              : isDone
-                                ? "bg-[#1B8354]/20 border-[#1B8354] text-emerald-100"
-                                : "bg-white/5 border-slate-700 text-slate-400"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between mb-1.5">
-                            <span className="font-bold">المرحلة {idx + 1}</span>
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${
-                                st.actorType === "BENEFICIARY"
-                                  ? "bg-amber-400/25 text-amber-200"
-                                  : "bg-emerald-500/20 text-emerald-200"
-                              }`}
-                            >
-                              {st.actorType === "BENEFICIARY" ? "المستفيد" : "موظف"}
-                            </span>
-                          </div>
-                          <div className="font-bold text-sm leading-snug">{st.nameAr}</div>
-                        </div>
-                      );
-                    })
-                  : reqData.workflowSnapshot
-                      .filter(
-                        (step) =>
-                          step.type !== "WSO2" &&
-                          !step.name.includes("WSO2") &&
-                          !step.name.includes("التحقق الآلي") &&
-                          !step.name.includes("تكامل")
-                      )
-                      .map((step, idx) => {
-                      const origIdx = reqData.workflowSnapshot.findIndex((s) => s.id === step.id);
-                      const isDone =
-                        reqData.status === "COMPLETED" || origIdx < reqData.currentStepIndex;
-                      const isCurrent =
-                        reqData.status !== "COMPLETED" &&
-                        reqData.status !== "REJECTED" &&
-                        origIdx === reqData.currentStepIndex;
-                      return (
-                        <div
-                          key={step.id}
-                          className={`p-3.5 rounded-lg border text-xs transition ${
-                            isDone
-                              ? "bg-[#1B8354]/20 border-[#1B8354] text-emerald-100"
-                              : isCurrent
-                                ? "bg-white/10 border-[#4ADE80] text-white ring-1 ring-[#4ADE80]"
-                                : "bg-white/5 border-slate-700 text-slate-400"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between mb-1.5">
-                            <span className="font-bold">المرحلة {idx + 1}</span>
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
-                              <UserCheck className="w-3 h-3" />
-                              موظف
-                            </span>
-                          </div>
-                          <div className="font-bold text-sm leading-snug">{step.name}</div>
-                          {step.assignedRole && (
-                            <div className="text-[11px] opacity-80 mt-1">{step.assignedRole}</div>
-                          )}
-                        </div>
-                      );
-                    })}
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-bold ${benMeta.bg} ${benMeta.text}`}
+                >
+                  <span className={`w-2 h-2 rounded-full ${benMeta.dot}`} />
+                  {benMeta.label}
+                </span>
+                {benStatus === "COMPLETED" && reqData.finalOutcomeLabel && (
+                  <span
+                    className={`inline-flex items-center px-3 py-1.5 rounded-full text-xs font-bold ${
+                      reqData.finalOutcomeLabel === "مرفوض"
+                        ? "bg-rose-500/20 border border-rose-400 text-rose-100"
+                        : reqData.finalOutcomeLabel === "مغلق"
+                          ? "bg-slate-500/30 border border-slate-400 text-slate-100"
+                          : "bg-emerald-500/20 border border-emerald-400 text-emerald-100"
+                    }`}
+                  >
+                    {reqData.finalOutcomeLabel}
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -543,8 +508,8 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
             : "max-w-[1360px] mx-auto px-4 sm:px-6 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
         }
       >
-        {/* Right 8 cols: Action Panel + Form Data + WSO2 Outputs */}
-        <div className="lg:col-span-8 space-y-6">
+        {/* Main Column */}
+        <div className={isAdmin ? "lg:col-span-8 space-y-6" : "lg:col-span-12 space-y-6"}>
           {/* EMPLOYEE ACTION PANEL — ONLY in Admin Portal when NOT returned to beneficiary */}
           {isAdmin &&
             !isReturnedToBeneficiary &&
@@ -764,9 +729,49 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
                   rows={2}
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}
-                  placeholder="أضف تعليقاً أو سبباً للمستفيد (إلزامي للإجراءات التي تتطلب تعليقاً)..."
+                  placeholder="أضف تعليقاً أو سبباً (في حال الاعتماد النهائي أو الرفض سيظهر هذا النص للمستفيد)..."
                   className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#1B8354]"
                 />
+
+                {/* Admin Fee Amount Input when any transition sends request for Payment */}
+                {(() => {
+                  const hasPaymentTransition = (reqData.activeTransitions || []).some((tr) => {
+                    const target = smStages.find((s) => s.code === tr.toStageCode);
+                    return (
+                      target?.beneficiaryStatus === "AWAITING_PAYMENT" ||
+                      tr.toStageCode === "AwaitingPayment" ||
+                      tr.toStageNameAr.includes("دفع") ||
+                      tr.toStageNameAr.includes("سداد") ||
+                      tr.actionCode.toUpperCase().includes("PAY")
+                    );
+                  });
+                  if (!hasPaymentTransition) return null;
+                  return (
+                    <div className="p-3.5 rounded-xl bg-violet-50 border border-violet-200 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 text-xs text-violet-950">
+                        <CreditCard className="w-4 h-4 text-violet-600 shrink-0" />
+                        <div>
+                          <div className="font-extrabold">تحديد مبلغ الرسوم عند الإحالة للدفع</div>
+                          <div className="text-[11px] text-violet-700">
+                            القيمة الافتراضية مأخوذة من آخر مبلغ مدخل لنفس الطلب (إن وجد).
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={paymentAmountInput}
+                          onChange={(e) => setPaymentAmountInput(e.target.value)}
+                          placeholder="0.00"
+                          className="w-36 px-3 py-1.5 rounded-lg border border-violet-300 bg-white text-xs font-mono font-bold text-slate-900"
+                        />
+                        <span className="text-xs font-bold text-violet-900">ريال</span>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {reqData.activeTransitions && reqData.activeTransitions.length > 0 ? (
                   <div className="flex flex-wrap items-center gap-3">
@@ -913,8 +918,141 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
             </div>
           )}
 
-          {/* WSO2 INTEGRATION OUTPUTS CARD */}
-          {integrationEntries.length > 0 && (
+          {/* EXTERNAL BENEFICIARY: AWAITING PAYMENT CARD */}
+          {!isAdmin && benStatus === "AWAITING_PAYMENT" && (
+            <div className="bg-violet-50 border-2 border-violet-300 rounded-xl p-6 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-11 h-11 rounded-xl bg-violet-100 text-violet-700 flex items-center justify-center shrink-0">
+                    <CreditCard className="w-6 h-6" />
+                  </div>
+                  <div className="space-y-1">
+                    <h2 className="text-base font-extrabold text-violet-950">
+                      بانتظار سداد رسوم الخدمة
+                    </h2>
+                    <p className="text-xs text-violet-800 leading-relaxed">
+                      تمت دراسة طلبك مبدئياً وإصدار فاتورة سداد إلكترونية. بعد السداد والتحقق سيعود
+                      الطلب تلقائياً للجهة المختصة لاستكمال المعالجة.
+                    </p>
+                  </div>
+                </div>
+                <span className="px-3 py-1 rounded-full bg-white border border-violet-200 text-violet-800 text-xs font-bold">
+                  حالة الفاتورة: {reqData.paymentStatus === "PAID" ? "مسددة" : "غير مسددة"}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-white rounded-xl border border-violet-200 p-4 text-xs">
+                <div>
+                  <div className="text-slate-500">رقم فاتورة سداد</div>
+                  <div className="font-mono font-extrabold text-slate-900 text-base mt-1">
+                    {reqData.paymentInvoiceNo || "—"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-500">المبلغ المطلوب سداده</div>
+                  <div className="font-extrabold text-[#1B8354] text-base mt-1">
+                    {reqData.paymentAmount ?? 0} ريال سعودي
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => runAction("CONFIRM_PAYMENT")}
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  <span>{busy ? "جاري التحقق من السداد..." : "سداد إلكتروني الآن والتحقق من الدفع"}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => runAction("CONFIRM_PAYMENT")}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-violet-300 bg-white hover:bg-violet-100 text-violet-900 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  <span>التحقق من حالة السداد (سداد / WSO2)</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* EXTERNAL BENEFICIARY: COMPLETED CARD (Sub-status + Final Approver Message ONLY) */}
+          {!isAdmin && benStatus === "COMPLETED" && (
+            <div
+              className={`rounded-xl border-2 p-6 space-y-3 ${
+                reqData.finalOutcomeLabel === "مرفوض"
+                  ? "bg-rose-50 border-rose-200"
+                  : reqData.finalOutcomeLabel === "مغلق"
+                    ? "bg-slate-50 border-slate-300"
+                    : "bg-[#F0F7F4] border-[#1B8354]/40"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  {reqData.finalOutcomeLabel === "مرفوض" ? (
+                    <XCircle className="w-6 h-6 text-rose-600 shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-6 h-6 text-[#1B8354] shrink-0" />
+                  )}
+                  <h2 className="text-base font-extrabold text-slate-900">
+                    تم الانتهاء من معالجة الطلب
+                  </h2>
+                </div>
+                {reqData.finalOutcomeLabel && (
+                  <span
+                    className={`px-3.5 py-1 rounded-full text-xs font-bold ${
+                      reqData.finalOutcomeLabel === "مرفوض"
+                        ? "bg-rose-600 text-white"
+                        : reqData.finalOutcomeLabel === "مغلق"
+                          ? "bg-slate-700 text-white"
+                          : "bg-[#1B8354] text-white"
+                    }`}
+                  >
+                    النتيجة: {reqData.finalOutcomeLabel}
+                  </span>
+                )}
+              </div>
+
+              {reqData.finalDecisionMessage ? (
+                <div className="p-4 rounded-lg bg-white border border-slate-200 text-xs space-y-1">
+                  <div className="font-bold text-slate-600">
+                    {reqData.finalOutcomeLabel === "مرفوض"
+                      ? "سبب الرفض / رسالة الاعتماد النهائي:"
+                      : "رسالة الاعتماد النهائي:"}
+                  </div>
+                  <p className="text-slate-900 text-sm leading-relaxed whitespace-pre-wrap">
+                    {reqData.finalDecisionMessage}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-600">
+                  تم إغلاق الطلب وإتمام كافة الإجراءات لدى الجهة المختصة.
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* EXTERNAL BENEFICIARY: UNDER REVIEW CARD (No internal stages or logs shown) */}
+          {!isAdmin && benStatus === "UNDER_REVIEW" && (
+            <div className="bg-sky-50 border border-sky-200 rounded-xl p-5 flex items-start gap-3">
+              <ShieldCheck className="w-5 h-5 text-sky-700 shrink-0 mt-0.5" />
+              <div className="text-xs space-y-1">
+                <h2 className="text-sm font-extrabold text-sky-950">
+                  طلبك تحت الإجراء حالياً
+                </h2>
+                <p className="text-sky-900 leading-relaxed">
+                  يخضع الطلب حالياً للدراسة والمعالجة لدى الجهة المختصة، وسيتم إشعارك فور صدور القرار
+                  النهائي أو في حال الحاجة لأي تعديل أو سداد رسوم من طرفك.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* WSO2 INTEGRATION OUTPUTS CARD — Admin Only */}
+          {isAdmin && integrationEntries.length > 0 && (
             <div className="bg-white rounded-xl border border-indigo-200 overflow-hidden">
               <div className="bg-indigo-50 px-5 py-3.5 border-b border-indigo-100 flex items-center gap-2">
                 <Cpu className="w-4 h-4 text-indigo-700" />
@@ -939,15 +1077,9 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
             </div>
           )}
 
-          {/* COMPLETED STAGE FORMS (Internal Employee Forms / Visit Reports / Decisions) */}
-          {(() => {
+          {/* COMPLETED STAGE FORMS (Internal Employee Forms / Visit Reports) — Admin Only */}
+          {isAdmin && (() => {
             const submissions = Object.values(reqData.stageFormData || {})
-              .map((sub) => ({
-                ...sub,
-                fields: isAdmin
-                  ? sub.fields
-                  : sub.fields.filter((f) => f.visibleToBeneficiary),
-              }))
               .filter((sub) => sub.fields.length > 0);
 
             if (submissions.length === 0) return null;
@@ -1174,66 +1306,68 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
           </div>
         </div>
 
-        {/* Left 4 cols: Chronological Audit & WSO2 Logs Timeline */}
-        <aside className="lg:col-span-4 bg-white rounded-xl border border-slate-200 overflow-hidden">
-          <div className="bg-[#F8FAF9] px-5 py-3.5 border-b border-slate-200 flex items-center gap-2">
-            <Clock className="w-4 h-4 text-[#1B8354]" />
-            <h2 className="text-sm font-bold text-slate-900">
-              سجل الحركات وتكاملات WSO2 ({reqData.logs?.length || 0})
-            </h2>
-          </div>
-          <div className="p-5 space-y-4">
-            {(reqData.logs || []).map((log) => {
-              const hasPayload = Boolean(log.payloadSnapshot);
-              const isOpen = expandedLogId === log.id;
-              return (
-                <div
-                  key={log.id}
-                  className="border-r-2 border-[#1B8354] pr-3.5 pb-1 text-xs space-y-1"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-slate-900">{log.stepName}</span>
-                    <span className="text-[10px] text-slate-400 font-mono">
-                      {new Date(log.createdAt).toLocaleTimeString("ar-SA", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-600">
-                    {log.actorName} — <span className="text-slate-400">{log.actorRole}</span>
-                  </div>
-                  {log.comment && <p className="text-slate-700 leading-relaxed">{log.comment}</p>}
-
-                  {hasPayload && (
-                    <div className="pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setExpandedLogId(isOpen ? null : log.id)}
-                        className="inline-flex items-center gap-1 text-[11px] text-indigo-700 font-bold hover:underline cursor-pointer"
-                      >
-                        {isOpen ? (
-                          <ChevronUp className="w-3.5 h-3.5" />
-                        ) : (
-                          <ChevronDown className="w-3.5 h-3.5" />
-                        )}
-                        عرض سجل WSO2 (Request / Response)
-                      </button>
-                      {isOpen && (
-                        <pre
-                          dir="ltr"
-                          className="mt-2 p-2.5 rounded-lg bg-[#182A36] text-emerald-200 text-[10px] overflow-x-auto"
-                        >
-                          {JSON.stringify(JSON.parse(log.payloadSnapshot!), null, 2)}
-                        </pre>
-                      )}
+        {/* Left 4 cols: Chronological Audit & WSO2 Logs Timeline — Admin Only */}
+        {isAdmin && (
+          <aside className="lg:col-span-4 bg-white rounded-xl border border-slate-200 overflow-hidden">
+            <div className="bg-[#F8FAF9] px-5 py-3.5 border-b border-slate-200 flex items-center gap-2">
+              <Clock className="w-4 h-4 text-[#1B8354]" />
+              <h2 className="text-sm font-bold text-slate-900">
+                سجل الحركات وتكاملات WSO2 ({reqData.logs?.length || 0})
+              </h2>
+            </div>
+            <div className="p-5 space-y-4">
+              {(reqData.logs || []).map((log) => {
+                const hasPayload = Boolean(log.payloadSnapshot);
+                const isOpen = expandedLogId === log.id;
+                return (
+                  <div
+                    key={log.id}
+                    className="border-r-2 border-[#1B8354] pr-3.5 pb-1 text-xs space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900">{log.stepName}</span>
+                      <span className="text-[10px] text-slate-400 font-mono">
+                        {new Date(log.createdAt).toLocaleTimeString("ar-SA", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
                     </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </aside>
+                    <div className="text-[11px] text-slate-600">
+                      {log.actorName} — <span className="text-slate-400">{log.actorRole}</span>
+                    </div>
+                    {log.comment && <p className="text-slate-700 leading-relaxed">{log.comment}</p>}
+
+                    {hasPayload && (
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedLogId(isOpen ? null : log.id)}
+                          className="inline-flex items-center gap-1 text-[11px] text-indigo-700 font-bold hover:underline cursor-pointer"
+                        >
+                          {isOpen ? (
+                            <ChevronUp className="w-3.5 h-3.5" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          )}
+                          عرض سجل WSO2 (Request / Response)
+                        </button>
+                        {isOpen && (
+                          <pre
+                            dir="ltr"
+                            className="mt-2 p-2.5 rounded-lg bg-[#182A36] text-emerald-200 text-[10px] overflow-x-auto"
+                          >
+                            {JSON.stringify(JSON.parse(log.payloadSnapshot!), null, 2)}
+                          </pre>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </aside>
+        )}
       </section>
     </div>
   );

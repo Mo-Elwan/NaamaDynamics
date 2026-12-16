@@ -99,6 +99,7 @@ model WorkflowStage {
   wso2RequestTemplate  String?
   wso2ResponseMapping  String?
   stageFormSchema      String            @default("[]") // JSON array of StageFormField for employee task forms
+  beneficiaryStatus    String            @default("UNDER_REVIEW") // UNDER_REVIEW | RETURNED_TO_BENEFICIARY | AWAITING_PAYMENT | COMPLETED
   transitions          StageTransition[]
   actors               StageActor[]
 
@@ -214,8 +215,16 @@ model ServiceRequest {
   currentStepIndex    Int          @default(0)
   currentStageCode    String?
   currentStageName    String?
-  status              String       @default("IN_PROGRESS") // IN_PROGRESS | RETURNED_FOR_EDIT | ON_HOLD | INTEGRATION_FAILED | COMPLETED | REJECTED
+  status              String       @default("IN_PROGRESS") // DRAFT | IN_PROGRESS | RETURNED_FOR_EDIT | ON_HOLD | INTEGRATION_FAILED | COMPLETED | REJECTED
+  beneficiaryStatus   String       @default("UNDER_REVIEW") // DRAFT | UNDER_REVIEW | RETURNED_TO_BENEFICIARY | AWAITING_PAYMENT | COMPLETED
   returnReason        String?
+  finalOutcomeLabel   String?      // مقبول | مرفوض | مغلق
+  finalDecisionMessage String?     // Final approver message shown ONLY when COMPLETED
+  paymentAmount       Float?       // Fee amount specified by Admin when sending for payment
+  paymentInvoiceNo    String?      // Generated SADAD invoice number
+  paymentStatus       String?      // UNPAID | PAID
+  paymentRef          String?      // Payment gateway / WSO2 verification reference
+  paidAt              DateTime?
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
   logs                RequestLog[]

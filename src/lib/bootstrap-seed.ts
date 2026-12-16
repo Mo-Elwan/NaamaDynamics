@@ -19,15 +19,19 @@ async function runEnterpriseSeed() {
   if (bootstrapped) return;
 
   // Fast-path: 1 parallel round-trip on cold start when DB is already seeded
-  const [sysCount, lookupCount, complaintsSrv] = await Promise.all([
+  const [sysCount, lookupCount, complaintsSrv, paymentStage] = await Promise.all([
     prisma.ministrySystem.count(),
     prisma.lookupItem.count(),
     prisma.service.findUnique({
       where: { code: "GEN-REPORT-05" },
       select: { id: true },
     }),
+    prisma.workflowStage.findFirst({
+      where: { code: "AwaitingPayment" },
+      select: { id: true },
+    }),
   ]);
-  if (sysCount > 0 && lookupCount > 0 && complaintsSrv) {
+  if (sysCount > 0 && lookupCount > 0 && complaintsSrv && paymentStage) {
     bootstrapped = true;
     return;
   }
@@ -465,6 +469,59 @@ async function runEnterpriseSeed() {
 
   // Seed WSO2 Connectors, 4 Demo Services (with Advanced Editor, Repeatable Tables & Maps), and Sample Requests if empty
   await ensureDemoDataSeeded(sysByCode, defaultWorkflowId);
+
+  // Idempotently ensure StandardRequestWorkflow has AwaitingPayment stage + transition
+  if (!paymentStage && defaultWorkflowId) {
+    const stdStages = await prisma.workflowStage.findMany({
+      where: { workflowId: defaultWorkflowId },
+    });
+    const hasPayStage = stdStages.some((s) => s.code === "AwaitingPayment");
+    if (!hasPayStage) {
+      await prisma.workflowStage.create({
+        data: {
+          workflowId: defaultWorkflowId,
+          order: 8,
+          code: "AwaitingPayment",
+          nameAr: "بانتظار سداد الرسوم",
+          nameEn: "AwaitingPayment",
+          actorType: "BENEFICIARY",
+          statusName: "بانتظار الدفع",
+          beneficiaryStatus: "AWAITING_PAYMENT",
+          isStart: false,
+          isEnd: false,
+          allowApplicantCancel: false,
+          transitions: {
+            create: [
+              {
+                order: 1,
+                actionCode: "PAYMENT_CONFIRMED",
+                actionNameAr: "تأكيد السداد وإعادة الطلب للموظف",
+                actionColor: "green",
+                toStageCode: "TechnicalProcessing",
+                toStageNameAr: "تحت المعالجة الفنية",
+                requiresComment: false,
+              },
+            ],
+          },
+        },
+      });
+      const initialReviewStage = stdStages.find((s) => s.code === "InitialReview");
+      if (initialReviewStage) {
+        await prisma.stageTransition.create({
+          data: {
+            fromStageId: initialReviewStage.id,
+            order: 4,
+            actionCode: "SEND_TO_PAYMENT",
+            actionNameAr: "اعتماد مبدئي وإحالة للدفع",
+            actionColor: "indigo",
+            toStageCode: "AwaitingPayment",
+            toStageNameAr: "بانتظار سداد الرسوم",
+            requiresComment: false,
+          },
+        });
+      }
+    }
+  }
 
   bootstrapped = true;
 }

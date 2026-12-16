@@ -287,6 +287,49 @@ export interface StageFormSubmission {
   }>;
 }
 
+export type BeneficiaryStatus =
+  | "DRAFT"
+  | "UNDER_REVIEW"
+  | "RETURNED_TO_BENEFICIARY"
+  | "AWAITING_PAYMENT"
+  | "COMPLETED";
+
+export const BENEFICIARY_STATUS_META: Record<
+  BeneficiaryStatus,
+  { label: string; bg: string; text: string; dot: string }
+> = {
+  DRAFT: {
+    label: "مسودة",
+    bg: "bg-slate-100 border border-slate-300",
+    text: "text-slate-700",
+    dot: "bg-slate-500",
+  },
+  UNDER_REVIEW: {
+    label: "تحت الإجراء",
+    bg: "bg-sky-50 border border-sky-200",
+    text: "text-sky-800",
+    dot: "bg-sky-500",
+  },
+  RETURNED_TO_BENEFICIARY: {
+    label: "تم إرجاع الطلب للمستفيد",
+    bg: "bg-amber-50 border border-amber-200",
+    text: "text-amber-800",
+    dot: "bg-amber-500",
+  },
+  AWAITING_PAYMENT: {
+    label: "بانتظار الدفع",
+    bg: "bg-violet-50 border border-violet-200",
+    text: "text-violet-800",
+    dot: "bg-violet-500",
+  },
+  COMPLETED: {
+    label: "الطلب مكتمل",
+    bg: "bg-[#1B8354]",
+    text: "text-white",
+    dot: "bg-white",
+  },
+};
+
 export interface ParsedRequest {
   id: string;
   requestNumber: string;
@@ -314,13 +357,22 @@ export interface ParsedRequest {
   currentStageCode?: string | null;
   currentStageName?: string | null;
   status:
+    | "DRAFT"
     | "IN_PROGRESS"
     | "RETURNED_FOR_EDIT"
     | "ON_HOLD"
     | "INTEGRATION_FAILED"
     | "COMPLETED"
     | "REJECTED";
+  beneficiaryStatus: BeneficiaryStatus;
   returnReason: string | null;
+  finalOutcomeLabel?: string | null;
+  finalDecisionMessage?: string | null;
+  paymentAmount?: number | null;
+  paymentInvoiceNo?: string | null;
+  paymentStatus?: string | null;
+  paymentRef?: string | null;
+  paidAt?: string | null;
   createdAt: string;
   updatedAt: string;
   logs?: Array<{
@@ -341,6 +393,12 @@ export const REQUEST_STATUS_META: Record<
   ParsedRequest["status"],
   { label: string; bg: string; text: string; dot: string }
 > = {
+  DRAFT: {
+    label: "مسودة",
+    bg: "bg-slate-100 border border-slate-300",
+    text: "text-slate-700",
+    dot: "bg-slate-500",
+  },
   IN_PROGRESS: {
     label: "قيد المعالجة",
     bg: "bg-sky-50 border border-sky-200",

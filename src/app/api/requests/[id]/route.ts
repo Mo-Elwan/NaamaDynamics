@@ -73,6 +73,7 @@ export async function GET(
         nameAr: st.nameAr,
         actorType: st.actorType,
         isEnd: st.isEnd,
+        beneficiaryStatus: st.beneficiaryStatus,
       })) || [],
   });
 }

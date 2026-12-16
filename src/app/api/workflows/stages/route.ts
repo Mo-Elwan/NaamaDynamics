@@ -37,6 +37,7 @@ export async function POST(request: NextRequest) {
         stageFormSchema: body.stageFormSchema
           ? JSON.stringify(body.stageFormSchema)
           : "[]",
+        beneficiaryStatus: body.beneficiaryStatus || "UNDER_REVIEW",
       },
       include: { transitions: true, actors: { include: { group: true } } },
     });
@@ -64,6 +65,7 @@ export async function PUT(request: NextRequest) {
         isEnd: body.isEnd,
         allowApplicantCancel: body.allowApplicantCancel,
         isActive: body.isActive,
+        beneficiaryStatus: body.beneficiaryStatus ?? undefined,
         wso2ConnectorId: body.wso2ConnectorId ?? undefined,
         wso2EndpointPath: body.wso2EndpointPath ?? undefined,
         wso2RequestTemplate: body.wso2RequestTemplate ?? undefined,

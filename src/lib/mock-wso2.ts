@@ -234,6 +234,25 @@ export async function dispatchMockWso2(
     };
   }
 
+  if (normalized.includes("payment-verify")) {
+    return {
+      ok: true,
+      statusCode: 200,
+      gateway: "WSO2 API Manager 4.3 -> SADAD Payment Gateway",
+      latencyMs: Date.now() - start,
+      body: {
+        success: true,
+        transactionId: `WSO2-PAY-${Math.floor(100000 + Math.random() * 900000)}`,
+        data: {
+          paid: true,
+          invoiceNo: payload.invoiceNo || `SDD-${new Date().getFullYear()}-100001`,
+          paymentRef: `PAY-${Math.floor(10000000 + Math.random() * 89999999)}`,
+          status: "تم تأكيد السداد بنجاح",
+        },
+      },
+    };
+  }
+
   // Generic dynamic WSO2 mock response for any custom endpoint defined by Admin
   return {
     ok: true,

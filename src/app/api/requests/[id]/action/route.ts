@@ -25,6 +25,7 @@ export async function POST(
       actorRole,
       updatedFormData,
       stageFormValues,
+      paymentAmount,
     } = body;
 
     const reqRecord = await prisma.serviceRequest.findUnique({
@@ -215,6 +216,67 @@ export async function POST(
         logCommentParts.push(`تم إسناد المرحلة التالية تلقائياً إلى: ${dynamicallyAssignedUser}`);
       }
 
+      // Compute fixed external beneficiaryStatus from targetStage or action semantics
+      const explicitBenStatus = targetStage?.beneficiaryStatus;
+      let nextBeneficiaryStatus:
+        | "UNDER_REVIEW"
+        | "RETURNED_TO_BENEFICIARY"
+        | "AWAITING_PAYMENT"
+        | "COMPLETED" = "UNDER_REVIEW";
+
+      if (
+        explicitBenStatus === "AWAITING_PAYMENT" ||
+        targetStage?.code === "AwaitingPayment" ||
+        targetName.includes("دفع") ||
+        targetName.includes("سداد") ||
+        actionCodeUpper.includes("PAY")
+      ) {
+        nextBeneficiaryStatus = "AWAITING_PAYMENT";
+      } else if (
+        explicitBenStatus === "RETURNED_TO_BENEFICIARY" ||
+        isReturnToBeneficiaryAction
+      ) {
+        nextBeneficiaryStatus = "RETURNED_TO_BENEFICIARY";
+      } else if (
+        explicitBenStatus === "COMPLETED" ||
+        isRejectAction ||
+        isCompleteAction ||
+        Boolean(targetStage?.isEnd)
+      ) {
+        nextBeneficiaryStatus = "COMPLETED";
+      }
+
+      let finalOutcomeLabel: string | null = reqRecord.finalOutcomeLabel ?? null;
+      let finalDecisionMessage: string | null = reqRecord.finalDecisionMessage ?? null;
+      if (nextBeneficiaryStatus === "COMPLETED") {
+        if (isRejectAction) {
+          finalOutcomeLabel = "مرفوض";
+        } else if (targetName.includes("إغلاق") || targetName.includes("مغلق")) {
+          finalOutcomeLabel = "مغلق";
+        } else {
+          finalOutcomeLabel = "مقبول";
+        }
+        finalDecisionMessage = comment?.trim() || null;
+      }
+
+      let nextPaymentAmount: number | null = reqRecord.paymentAmount ?? null;
+      let nextPaymentInvoiceNo: string | null = reqRecord.paymentInvoiceNo ?? null;
+      let nextPaymentStatus: string | null = reqRecord.paymentStatus ?? null;
+      if (nextBeneficiaryStatus === "AWAITING_PAYMENT") {
+        const parsedFee =
+          paymentAmount !== undefined && paymentAmount !== null && !Number.isNaN(Number(paymentAmount))
+            ? Number(paymentAmount)
+            : reqRecord.paymentAmount ?? 0;
+        nextPaymentAmount = parsedFee;
+        nextPaymentInvoiceNo =
+          reqRecord.paymentInvoiceNo ||
+          `SDD-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 899999)}`;
+        nextPaymentStatus = "UNPAID";
+        logCommentParts.push(
+          `تم إصدار فاتورة سداد رقم ${nextPaymentInvoiceNo} بمبلغ ${parsedFee} ريال وإحالة الطلب للمستفيد للدفع`
+        );
+      }
+
       await prisma.requestLog.create({
         data: {
           requestId: id,
@@ -234,9 +296,75 @@ export async function POST(
           currentStageCode: targetStage?.code || transition.toStageCode,
           currentStageName: targetName,
           status: nextStatus,
+          beneficiaryStatus: nextBeneficiaryStatus,
           returnReason: nextStatus === "RETURNED_FOR_EDIT" ? comment || "يرجى استكمال البيانات" : null,
+          finalOutcomeLabel,
+          finalDecisionMessage,
+          paymentAmount: nextPaymentAmount,
+          paymentInvoiceNo: nextPaymentInvoiceNo,
+          paymentStatus: nextPaymentStatus,
           stageFormData: JSON.stringify(existingStageFormData),
           assignedToUser: nextAssignedToUser,
+        },
+        include: { logs: { orderBy: { createdAt: "asc" } } },
+      });
+
+      return NextResponse.json(serializeRequest(updated));
+    }
+
+    if (action === "CONFIRM_PAYMENT") {
+      const stages = reqRecord.service.workflow?.stages || [];
+      const currentSmStage = reqRecord.currentStageCode
+        ? stages.find((s) => s.code === reqRecord.currentStageCode)
+        : null;
+      const payTransition = currentSmStage?.transitions.find((t) => t.isActive);
+      const nextStageFromPayment = payTransition
+        ? stages.find((s) => s.code === payTransition.toStageCode)
+        : stages.find(
+            (s) =>
+              currentSmStage &&
+              s.order > currentSmStage.order &&
+              s.actorType === "EMPLOYEE_GROUP" &&
+              !s.isEnd
+          ) || stages.find((s) => s.actorType === "EMPLOYEE_GROUP" && !s.isEnd);
+
+      const paymentRef = `PAY-${Math.floor(10000000 + Math.random() * 89999999)}`;
+      const paidAt = new Date();
+
+      await prisma.requestLog.create({
+        data: {
+          requestId: id,
+          stepIndex: currentSmStage?.order ?? reqRecord.currentStepIndex,
+          stepName: currentSmStage?.nameAr || "التحقق من السداد (سداد / WSO2)",
+          stepType: "WSO2",
+          actorName: reqRecord.applicantName,
+          actorRole: `مستفيد (${reqRecord.applicantType})`,
+          action: "PAYMENT_VERIFIED",
+          comment: `تم سداد الفاتورة رقم ${reqRecord.paymentInvoiceNo || "—"} بمبلغ ${reqRecord.paymentAmount ?? 0} ريال بنجاح (مرجع: ${paymentRef}) وإعادة الطلب للموظف لاستكمال المعالجة.`,
+          payloadSnapshot: JSON.stringify({
+            invoiceNo: reqRecord.paymentInvoiceNo,
+            amount: reqRecord.paymentAmount,
+            paymentRef,
+            paid: true,
+            verifiedAt: paidAt.toISOString(),
+          }),
+        },
+      });
+
+      const updated = await prisma.serviceRequest.update({
+        where: { id },
+        data: {
+          paymentStatus: "PAID",
+          paymentRef,
+          paidAt,
+          status: "IN_PROGRESS",
+          beneficiaryStatus: "UNDER_REVIEW",
+          ...(nextStageFromPayment
+            ? {
+                currentStageCode: nextStageFromPayment.code,
+                currentStageName: nextStageFromPayment.nameAr,
+              }
+            : {}),
         },
         include: { logs: { orderBy: { createdAt: "asc" } } },
       });
@@ -291,6 +419,9 @@ export async function POST(
         where: { id },
         data: {
           status: "REJECTED",
+          beneficiaryStatus: "COMPLETED",
+          finalOutcomeLabel: "مرفوض",
+          finalDecisionMessage: comment || "تم رفض الطلب.",
           returnReason: comment || "تم رفض الطلب",
         },
         include: { logs: { orderBy: { createdAt: "asc" } } },
@@ -317,6 +448,7 @@ export async function POST(
         where: { id },
         data: {
           status: "RETURNED_FOR_EDIT",
+          beneficiaryStatus: "RETURNED_TO_BENEFICIARY",
           returnReason: comment || "يرجى تعديل البيانات المطلوبة وإعادة الإرسال.",
         },
         include: { logs: { orderBy: { createdAt: "asc" } } },
@@ -374,6 +506,7 @@ export async function POST(
         data: {
           formData: JSON.stringify(nextFormData),
           status: "IN_PROGRESS",
+          beneficiaryStatus: "UNDER_REVIEW",
           returnReason: null,
           ...(reviewStage
             ? { currentStageCode: reviewStage.code, currentStageName: reviewStage.nameAr }

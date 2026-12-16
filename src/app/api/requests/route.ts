@@ -8,12 +8,19 @@ import { executeServerApiRules } from "@/lib/server-api-rules";
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const status = searchParams.get("status");
+  const beneficiaryStatus = searchParams.get("beneficiaryStatus");
+  const includeDrafts = searchParams.get("includeDrafts") === "1";
   const applicantType = searchParams.get("applicantType");
   const q = searchParams.get("q")?.trim().toLowerCase();
 
   const requests = await prisma.serviceRequest.findMany({
     where: {
-      ...(status && status !== "ALL" ? { status } : {}),
+      ...(status && status !== "ALL"
+        ? { status }
+        : !includeDrafts
+          ? { status: { not: "DRAFT" } }
+          : {}),
+      ...(beneficiaryStatus && beneficiaryStatus !== "ALL" ? { beneficiaryStatus } : {}),
       ...(applicantType && applicantType !== "ALL" ? { applicantType } : {}),
     },
     orderBy: { createdAt: "desc" },
@@ -37,7 +44,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { serviceId, applicant, formData } = body;
+    const { serviceId, applicant, formData, isDraft, draftId } = body;
 
     const service = await prisma.service.findUnique({
       where: { id: serviceId },
@@ -54,6 +61,50 @@ export async function POST(request: NextRequest) {
     });
     if (!service) {
       return NextResponse.json({ error: "الخدمة غير موجودة" }, { status: 404 });
+    }
+
+    // Save or update as DRAFT (invisible to Admin, resumable from /my-requests)
+    if (isDraft) {
+      if (draftId) {
+        const existingDraft = await prisma.serviceRequest.findUnique({
+          where: { id: String(draftId) },
+        });
+        if (existingDraft && existingDraft.status === "DRAFT") {
+          const updatedDraft = await prisma.serviceRequest.update({
+            where: { id: existingDraft.id },
+            data: {
+              formData: JSON.stringify(formData || {}),
+            },
+          });
+          return NextResponse.json(serializeRequest(updatedDraft));
+        }
+      }
+
+      const draftNumber = String(Math.floor(100000 + Math.random() * 899999));
+      const createdDraft = await prisma.serviceRequest.create({
+        data: {
+          requestNumber: draftNumber,
+          serviceId: service.id,
+          serviceName: service.name,
+          serviceVersion: service.version,
+          systemId: service.systemId || null,
+          applicantName: applicant.fullName,
+          applicantNationalId: applicant.nationalId,
+          applicantType: applicant.accountType,
+          applicantEmail: applicant.email || "user@naama.sa",
+          applicantPhone: applicant.phone || "0500000000",
+          applicantOrgName: applicant.orgName || null,
+          applicantCrNumber: applicant.crNumber || null,
+          applicantAddress: applicant.address || null,
+          formData: JSON.stringify(formData || {}),
+          formSchemaSnapshot: service.formSchema,
+          workflowSnapshot: service.workflowSteps,
+          currentStepIndex: 0,
+          status: "DRAFT",
+          beneficiaryStatus: "DRAFT",
+        },
+      });
+      return NextResponse.json(serializeRequest(createdDraft), { status: 201 });
     }
 
     const { businessRules } = unpackFormSchema(service.formSchema);
@@ -78,31 +129,48 @@ export async function POST(request: NextRequest) {
     const smStages = service.workflow?.stages || [];
     const startStage = smStages.find((s) => s.isStart) || smStages[0];
 
-    const created = await prisma.serviceRequest.create({
-      data: {
-        requestNumber,
-        serviceId: service.id,
-        serviceName: service.name,
-        serviceVersion: service.version,
-        systemId: service.systemId || null,
-        applicantName: applicant.fullName,
-        applicantNationalId: applicant.nationalId,
-        applicantType: applicant.accountType,
-        applicantEmail: applicant.email || "user@naama.sa",
-        applicantPhone: applicant.phone || "0500000000",
-        applicantOrgName: applicant.orgName || null,
-        applicantCrNumber: applicant.crNumber || null,
-        applicantAddress: applicant.address || null,
-        formData: JSON.stringify(formData || {}),
-        formSchemaSnapshot: service.formSchema,
-        workflowSnapshot: service.workflowSteps,
-        integrationOutputs: JSON.stringify(beforeApiRes.integrationOutputsPatch || {}),
-        currentStepIndex: 0,
-        currentStageCode: startStage?.code || null,
-        currentStageName: startStage?.nameAr || null,
-        status: "IN_PROGRESS",
-      },
-    });
+    const created = draftId
+      ? await prisma.serviceRequest.update({
+          where: { id: String(draftId) },
+          data: {
+            formData: JSON.stringify(formData || {}),
+            formSchemaSnapshot: service.formSchema,
+            workflowSnapshot: service.workflowSteps,
+            integrationOutputs: JSON.stringify(beforeApiRes.integrationOutputsPatch || {}),
+            currentStepIndex: 0,
+            currentStageCode: startStage?.code || null,
+            currentStageName: startStage?.nameAr || null,
+            status: "IN_PROGRESS",
+            beneficiaryStatus: "UNDER_REVIEW",
+            termsAcceptedAt: new Date(),
+          },
+        })
+      : await prisma.serviceRequest.create({
+          data: {
+            requestNumber,
+            serviceId: service.id,
+            serviceName: service.name,
+            serviceVersion: service.version,
+            systemId: service.systemId || null,
+            applicantName: applicant.fullName,
+            applicantNationalId: applicant.nationalId,
+            applicantType: applicant.accountType,
+            applicantEmail: applicant.email || "user@naama.sa",
+            applicantPhone: applicant.phone || "0500000000",
+            applicantOrgName: applicant.orgName || null,
+            applicantCrNumber: applicant.crNumber || null,
+            applicantAddress: applicant.address || null,
+            formData: JSON.stringify(formData || {}),
+            formSchemaSnapshot: service.formSchema,
+            workflowSnapshot: service.workflowSteps,
+            integrationOutputs: JSON.stringify(beforeApiRes.integrationOutputsPatch || {}),
+            currentStepIndex: 0,
+            currentStageCode: startStage?.code || null,
+            currentStageName: startStage?.nameAr || null,
+            status: "IN_PROGRESS",
+            beneficiaryStatus: "UNDER_REVIEW",
+          },
+        });
 
     await prisma.requestLog.create({
       data: {

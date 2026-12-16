@@ -3,8 +3,8 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Search, ArrowLeft } from "lucide-react";
-import type { BeneficiaryType, ParsedRequest } from "@/lib/types";
-import { REQUEST_STATUS_META } from "@/lib/types";
+import type { BeneficiaryStatus, BeneficiaryType, ParsedRequest } from "@/lib/types";
+import { BENEFICIARY_STATUS_META } from "@/lib/types";
 
 export default function MyRequestsPage() {
   const [requests, setRequests] = useState<ParsedRequest[]>([]);
@@ -24,9 +24,9 @@ export default function MyRequestsPage() {
     async function load() {
       setLoading(true);
       try {
-        const params = new URLSearchParams();
+        const params = new URLSearchParams({ includeDrafts: "1" });
         if (accountTab !== "ALL") params.set("applicantType", accountTab);
-        if (statusFilter !== "ALL") params.set("status", statusFilter);
+        if (statusFilter !== "ALL") params.set("beneficiaryStatus", statusFilter);
         if (debouncedSearch.trim()) params.set("q", debouncedSearch.trim());
         const res = await fetch(`/api/requests?${params.toString()}`, {
           signal: controller.signal,
@@ -108,11 +108,11 @@ export default function MyRequestsPage() {
             className="px-3.5 py-2 rounded-md border border-slate-300 bg-white text-xs text-slate-700 focus:outline-none focus:border-[#1B8354]"
           >
             <option value="ALL">كل الحالات</option>
-            <option value="IN_PROGRESS">قيد المعالجة</option>
-            <option value="RETURNED_FOR_EDIT">مُرجع للتعديل</option>
-            <option value="INTEGRATION_FAILED">فشل تكامل WSO2</option>
+            <option value="DRAFT">مسودة</option>
+            <option value="UNDER_REVIEW">تحت الإجراء</option>
+            <option value="RETURNED_TO_BENEFICIARY">تم إرجاع الطلب للمستفيد</option>
+            <option value="AWAITING_PAYMENT">بانتظار الدفع</option>
             <option value="COMPLETED">الطلب مكتمل</option>
-            <option value="REJECTED">الطلب مرفوض</option>
           </select>
         </div>
 
@@ -147,7 +147,26 @@ export default function MyRequestsPage() {
                   </tr>
                 ) : (
                   requests.map((r) => {
-                    const meta = REQUEST_STATUS_META[r.status] || REQUEST_STATUS_META.IN_PROGRESS;
+                    const benStatus: BeneficiaryStatus =
+                      r.beneficiaryStatus ||
+                      (r.status === "DRAFT"
+                        ? "DRAFT"
+                        : r.status === "RETURNED_FOR_EDIT"
+                          ? "RETURNED_TO_BENEFICIARY"
+                          : r.status === "COMPLETED" || r.status === "REJECTED"
+                            ? "COMPLETED"
+                            : "UNDER_REVIEW");
+                    const meta =
+                      BENEFICIARY_STATUS_META[benStatus] ||
+                      BENEFICIARY_STATUS_META.UNDER_REVIEW;
+                    const actionLabel =
+                      benStatus === "DRAFT"
+                        ? "استكمال المسودة"
+                        : benStatus === "AWAITING_PAYMENT"
+                          ? "الدفع والمتابعة"
+                          : benStatus === "RETURNED_TO_BENEFICIARY"
+                            ? "تعديل وإعادة الإرسال"
+                            : "التفاصيل";
                     return (
                       <tr key={r.id} className="hover:bg-slate-50/70 transition">
                         <td className="py-4 px-4">
@@ -159,12 +178,27 @@ export default function MyRequestsPage() {
                           </Link>
                         </td>
                         <td className="py-4 px-4">
-                          <span
-                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold ${meta.bg} ${meta.text}`}
-                          >
-                            <span className={`w-1.5 h-1.5 rounded-full ${meta.dot}`} />
-                            {meta.label}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold ${meta.bg} ${meta.text}`}
+                            >
+                              <span className={`w-1.5 h-1.5 rounded-full ${meta.dot}`} />
+                              {meta.label}
+                            </span>
+                            {benStatus === "COMPLETED" && r.finalOutcomeLabel && (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  r.finalOutcomeLabel === "مرفوض"
+                                    ? "bg-rose-100 text-rose-800"
+                                    : r.finalOutcomeLabel === "مغلق"
+                                      ? "bg-slate-200 text-slate-800"
+                                      : "bg-emerald-100 text-emerald-800"
+                                }`}
+                              >
+                                {r.finalOutcomeLabel}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-4 px-4 font-mono text-slate-700">
                           {r.applicantNationalId}
@@ -180,7 +214,7 @@ export default function MyRequestsPage() {
                             href={`/requests/${r.id}`}
                             className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded bg-[#182A36] hover:bg-slate-800 text-white text-xs font-bold transition"
                           >
-                            <span>التفاصيل</span>
+                            <span>{actionLabel}</span>
                             <ArrowLeft className="w-3.5 h-3.5" />
                           </Link>
                         </td>

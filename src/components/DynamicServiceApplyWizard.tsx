@@ -24,6 +24,7 @@ import {
   Plus,
   Trash2,
   RotateCcw,
+  Save,
 } from "lucide-react";
 import type {
   FormField,
@@ -52,39 +53,47 @@ const MapPickerField = dynamic(() => import("@/components/MapPickerField"), {
 export function DynamicServiceApplyWizard({
   serviceId,
   resubmitRequest,
+  draftRequest,
   onResubmitted,
 }: {
   serviceId: string;
   resubmitRequest?: ParsedRequest;
+  draftRequest?: ParsedRequest;
   onResubmitted?: () => Promise<void> | void;
 }) {
   const router = useRouter();
   const isResubmitMode = Boolean(resubmitRequest);
+  const seedRequest = resubmitRequest || draftRequest;
   const { session: nafathSession, openNafathModal } = useNafath();
 
   const session: NafathSession | null = useMemo(() => {
     if (nafathSession) return nafathSession;
-    if (!resubmitRequest) return null;
+    if (!seedRequest) return null;
     return {
-      nationalId: resubmitRequest.applicantNationalId,
-      fullName: resubmitRequest.applicantName,
-      accountType: resubmitRequest.applicantType,
-      email: resubmitRequest.applicantEmail,
-      phone: resubmitRequest.applicantPhone,
-      orgName: resubmitRequest.applicantOrgName || undefined,
-      crNumber: resubmitRequest.applicantCrNumber || undefined,
-      address: resubmitRequest.applicantAddress || "",
-      authenticatedAt: resubmitRequest.termsAcceptedAt,
+      nationalId: seedRequest.applicantNationalId,
+      fullName: seedRequest.applicantName,
+      accountType: seedRequest.applicantType,
+      email: seedRequest.applicantEmail,
+      phone: seedRequest.applicantPhone,
+      orgName: seedRequest.applicantOrgName || undefined,
+      crNumber: seedRequest.applicantCrNumber || undefined,
+      address: seedRequest.applicantAddress || "",
+      authenticatedAt: seedRequest.termsAcceptedAt,
     };
-  }, [nafathSession, resubmitRequest]);
+  }, [nafathSession, seedRequest]);
 
   const [service, setService] = useState<ParsedService | null>(null);
   const [loading, setLoading] = useState(true);
   const [currentStepIdx, setCurrentStepIdx] = useState(0);
-  const [termsAccepted, setTermsAccepted] = useState(Boolean(resubmitRequest));
+  const [termsAccepted, setTermsAccepted] = useState(Boolean(seedRequest));
   const [formData, setFormData] = useState<Record<string, unknown>>(
-    () => (resubmitRequest ? { ...(resubmitRequest.formData || {}) } : {})
+    () => (seedRequest ? { ...(seedRequest.formData || {}) } : {})
   );
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(
+    () => draftRequest?.id || null
+  );
+  const [draftSaving, setDraftSaving] = useState(false);
+  const [draftSuccess, setDraftSuccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [apiBusy, setApiBusy] = useState(false);
   const [apiBlockingError, setApiBlockingError] = useState<string | null>(null);
@@ -100,16 +109,16 @@ export function DynamicServiceApplyWizard({
         const res = await fetch(`/api/services/${serviceId}`);
         if (res.ok) {
           const loaded = (await res.json()) as ParsedService;
-          if (resubmitRequest) {
+          if (seedRequest) {
             setService({
               ...loaded,
               formSchema:
-                resubmitRequest.formSchemaSnapshot?.length > 0
-                  ? resubmitRequest.formSchemaSnapshot
+                seedRequest.formSchemaSnapshot?.length > 0
+                  ? seedRequest.formSchemaSnapshot
                   : loaded.formSchema,
               businessRules:
-                resubmitRequest.businessRulesSnapshot?.length > 0
-                  ? resubmitRequest.businessRulesSnapshot
+                seedRequest.businessRulesSnapshot?.length > 0
+                  ? seedRequest.businessRulesSnapshot
                   : loaded.businessRules,
             });
           } else {
@@ -121,7 +130,7 @@ export function DynamicServiceApplyWizard({
       }
     }
     load();
-  }, [serviceId, resubmitRequest]);
+  }, [serviceId, seedRequest]);
 
   // Execute ON_LOAD CALL_API rules once service & Nafath session are ready (only on new submission)
   useEffect(() => {
@@ -385,6 +394,39 @@ export function DynamicServiceApplyWizard({
     }
   };
 
+  const handleSaveDraft = async () => {
+    if (!service || !session) return;
+    setDraftSaving(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          serviceId: service.id,
+          applicant: session,
+          formData,
+          isDraft: true,
+          draftId: activeDraftId || undefined,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        setErrorMsg(err.error || "تعذر حفظ المسودة");
+        return;
+      }
+      const saved = (await res.json()) as ParsedRequest;
+      setActiveDraftId(saved.id);
+      setDraftSuccess(true);
+      setTimeout(() => {
+        setDraftSuccess(false);
+        router.push("/my-requests");
+      }, 1500);
+    } finally {
+      setDraftSaving(false);
+    }
+  };
+
   const handleSubmit = async () => {
     if (!service || !session) return;
     if (rulesResult.errors.length > 0) {
@@ -443,6 +485,7 @@ export function DynamicServiceApplyWizard({
           serviceId: service.id,
           applicant: session,
           formData: cleanFormData,
+          draftId: activeDraftId || undefined,
         }),
       });
       if (!res.ok) {
@@ -570,18 +613,20 @@ export function DynamicServiceApplyWizard({
 
   return (
     <div>
-      {/* Resubmit Success Confirmation Toast Overlay */}
-      {resubmitSuccess && (
+      {/* Resubmit / Draft Success Confirmation Toast Overlay */}
+      {(resubmitSuccess || draftSuccess) && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border-2 border-[#1B8354]/30 shadow-2xl max-w-md w-full p-7 text-center space-y-3 animate-in fade-in zoom-in-95">
             <div className="w-16 h-16 mx-auto rounded-full bg-[#E6F4EC] text-[#1B8354] flex items-center justify-center">
               <CheckCircle2 className="w-9 h-9" />
             </div>
             <h2 className="text-xl font-extrabold text-slate-900">
-              تم إعادة إرسال الطلب بنجاح
+              {draftSuccess ? "تم حفظ المسودة بنجاح" : "تم إعادة إرسال الطلب بنجاح"}
             </h2>
             <p className="text-xs text-slate-600">
-              تم تحديث بيانات الطلب وإعادته للمعالجة، جاري تحويلك إلى صفحة طلباتي...
+              {draftSuccess
+                ? "يمكنك استكمال المسودة وإرسالها في أي وقت من صفحة طلباتي، جاري التحويل..."
+                : "تم تحديث بيانات الطلب وإعادته للمعالجة، جاري تحويلك إلى صفحة طلباتي..."}
             </p>
           </div>
         </div>
@@ -1174,33 +1219,47 @@ export function DynamicServiceApplyWizard({
             {currentStepIdx + 1} / {wizardSteps.length}
           </div>
 
-          {currentStepIdx < wizardSteps.length - 1 ? (
-            <button
-              type="button"
-              disabled={apiBusy}
-              onClick={handleNext}
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-md bg-[#1B8354] hover:bg-[#146C43] text-white text-sm font-bold disabled:opacity-60 transition cursor-pointer"
-            >
-              <span>{apiBusy ? "جاري التحقق عبر API..." : "التالي"}</span>
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={handleSubmit}
-              className="inline-flex items-center gap-2 px-7 py-2.5 rounded-md bg-[#1B8354] hover:bg-[#146C43] text-white text-sm font-bold shadow-sm disabled:opacity-60 transition cursor-pointer"
-            >
-              <Send className="w-4 h-4" />
-              <span>
-                {submitting
-                  ? "جاري الإرسال والتنفيذ..."
-                  : isResubmitMode
-                    ? "إعادة إرسال الطلب"
-                    : "إرسال الطلب"}
-              </span>
-            </button>
-          )}
+          <div className="flex items-center gap-2.5">
+            {!isResubmitMode && (
+              <button
+                type="button"
+                disabled={draftSaving || submitting}
+                onClick={handleSaveDraft}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold disabled:opacity-50 transition cursor-pointer"
+              >
+                <Save className="w-4 h-4 text-[#1B8354]" />
+                <span>{draftSaving ? "جاري الحفظ..." : "حفظ كمسودة"}</span>
+              </button>
+            )}
+
+            {currentStepIdx < wizardSteps.length - 1 ? (
+              <button
+                type="button"
+                disabled={apiBusy}
+                onClick={handleNext}
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-md bg-[#1B8354] hover:bg-[#146C43] text-white text-sm font-bold disabled:opacity-60 transition cursor-pointer"
+              >
+                <span>{apiBusy ? "جاري التحقق عبر API..." : "التالي"}</span>
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleSubmit}
+                className="inline-flex items-center gap-2 px-7 py-2.5 rounded-md bg-[#1B8354] hover:bg-[#146C43] text-white text-sm font-bold shadow-sm disabled:opacity-60 transition cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+                <span>
+                  {submitting
+                    ? "جاري الإرسال والتنفيذ..."
+                    : isResubmitMode
+                      ? "إعادة إرسال الطلب"
+                      : "إرسال الطلب"}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
       </section>
     </div>
