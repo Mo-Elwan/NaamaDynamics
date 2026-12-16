@@ -240,6 +240,7 @@ export interface ParsedService {
   system?: { id: string; code: string; nameAr: string } | null;
   subGroup?: { id: string; code: string; nameAr: string } | null;
   workflow?: { id: string; code: string; nameAr: string } | null;
+  issueCertificate?: boolean;
   status: "DRAFT" | "PUBLISHED";
   version: number;
   createdAt: string;

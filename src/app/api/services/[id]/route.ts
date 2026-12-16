@@ -73,6 +73,10 @@ export async function PUT(
         systemId: body.systemId !== undefined ? body.systemId || null : existing.systemId,
         subGroupId: body.subGroupId !== undefined ? body.subGroupId || null : existing.subGroupId,
         workflowId: body.workflowId !== undefined ? body.workflowId || null : existing.workflowId,
+        issueCertificate:
+          body.issueCertificate !== undefined
+            ? Boolean(body.issueCertificate)
+            : existing.issueCertificate,
         status: body.status ?? existing.status,
         version: existing.version + 1,
       },

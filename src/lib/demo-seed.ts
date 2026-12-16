@@ -2049,6 +2049,7 @@ async function ensureComplaintsExampleSeeded(sysByCode: Map<string, SysMapEntry>
         systemId: generalSys?.id || null,
         subGroupId: complaintsSubGroupId,
         workflowId: complaintsWf.id,
+        issueCertificate: false,
         status: "PUBLISHED",
       },
     });

@@ -175,6 +175,7 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
   const [tagsText, setTagsText] = useState("خدمات إلكترونية, قطاع الزراعة");
   const [slaDuration, setSlaDuration] = useState("3-5 أيام");
   const [fees, setFees] = useState("مجاناً");
+  const [issueCertificate, setIssueCertificate] = useState(true);
   const [status, setStatus] = useState<"PUBLISHED" | "DRAFT">("PUBLISHED");
   const [terms, setTerms] = useState<string[]>([
     "أتعهد بصحة جميع البيانات والمستندات المدخلة في هذا الطلب.",
@@ -241,6 +242,7 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
           setTagsText(s.tags.join(", "));
           setSlaDuration(s.slaDuration);
           setFees(s.fees);
+          setIssueCertificate(s.issueCertificate ?? true);
           setStatus(s.status);
           setTerms(s.terms);
           setRequiredDocs(s.requiredDocs);
@@ -516,6 +518,7 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
           .filter(Boolean),
         slaDuration,
         fees,
+        issueCertificate,
         status,
         terms: terms.filter((t) => t.trim()),
         requiredDocs: requiredDocs.filter((d) => d.trim()),
@@ -858,6 +861,27 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                       </label>
                     ))}
                   </div>
+                </div>
+
+                <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-3">
+                  <h3 className="font-bold text-slate-900 text-sm">مخرج الخدمة</h3>
+                  <label className="flex items-start gap-3 p-3 rounded-lg border border-slate-200 hover:border-[#1B8354] bg-[#F8FAF9] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={issueCertificate}
+                      onChange={(e) => setIssueCertificate(e.target.checked)}
+                      className="w-4 h-4 accent-[#1B8354] mt-0.5"
+                    />
+                    <div className="space-y-0.5">
+                      <span className="block font-bold text-slate-800 text-xs">
+                        إصدار وثيقة / شهادة رسمية (PDF + QR)
+                      </span>
+                      <span className="block text-[11px] text-slate-500 leading-relaxed">
+                        عند التفعيل: يولّد النظام شهادة موثقة قابلة للطباعة والتحقق عبر QR عند القبول
+                        النهائي. عند الإلغاء: يُكتفى بإغلاق الطلب برسالة الاعتماد دون شهادة.
+                      </span>
+                    </div>
+                  </label>
                 </div>
 
                 <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-3">

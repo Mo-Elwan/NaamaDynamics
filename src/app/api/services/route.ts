@@ -90,6 +90,7 @@ export async function POST(request: NextRequest) {
         systemId: body.systemId || null,
         subGroupId: body.subGroupId || null,
         workflowId: body.workflowId || null,
+        issueCertificate: body.issueCertificate !== undefined ? Boolean(body.issueCertificate) : true,
         status: body.status || "PUBLISHED",
         version: 1,
       },

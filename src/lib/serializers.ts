@@ -45,6 +45,7 @@ export function serializeService(
     system: s.system ?? null,
     subGroup: s.subGroup ?? null,
     workflow: s.workflow ?? null,
+    issueCertificate: s.issueCertificate ?? true,
     status: s.status === "DRAFT" ? "DRAFT" : "PUBLISHED",
     version: s.version,
     createdAt: s.createdAt.toISOString(),

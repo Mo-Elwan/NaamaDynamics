@@ -167,6 +167,7 @@ model Service {
   system              MinistrySystem?  @relation(fields: [systemId], references: [id], onDelete: SetNull)
   subGroupId          String?
   subGroup            SystemSubGroup?  @relation(fields: [subGroupId], references: [id], onDelete: SetNull)
+  issueCertificate    Boolean          @default(true) // Whether approving this service issues a printable PDF+QR certificate
   status              String           @default("PUBLISHED") // DRAFT | PUBLISHED
   version             Int              @default(1)
   createdAt           DateTime         @default(now())

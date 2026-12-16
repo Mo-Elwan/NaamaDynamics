@@ -281,7 +281,11 @@ export async function POST(
       let nextCertNumber: string | null = reqRecord.certificateNumber ?? null;
       let nextCertIssuedAt: Date | null = reqRecord.certificateIssuedAt ?? null;
       let nextCertExpiresAt: Date | null = reqRecord.certificateExpiresAt ?? null;
-      if (nextBeneficiaryStatus === "COMPLETED" && finalOutcomeLabel === "مقبول") {
+      if (
+        nextBeneficiaryStatus === "COMPLETED" &&
+        finalOutcomeLabel === "مقبول" &&
+        reqRecord.service.issueCertificate !== false
+      ) {
         const now = new Date();
         const expires = new Date(now);
         expires.setFullYear(expires.getFullYear() + 1);
