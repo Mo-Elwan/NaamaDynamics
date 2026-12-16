@@ -20,11 +20,20 @@ import {
   Copy,
   Pencil,
   Check,
+  ChevronRight,
+  ChevronLeft,
+  Eye,
+  EyeOff,
+  ClipboardList,
+  BellRing,
+  SlidersHorizontal,
+  Layers,
+  Save,
 } from "lucide-react";
 
 import StageFormBuilder from "@/components/StageFormBuilder";
 import StageNotificationsBuilder from "@/components/StageNotificationsBuilder";
-import { isForwardWorkflowStage } from "@/lib/workflow-utils";
+import { WorkflowVisualFlowchart } from "@/components/WorkflowVisualFlowchart";
 
 interface GroupItem {
   id: string;
@@ -98,13 +107,20 @@ const ACTION_COLOR_CLASS: Record<string, string> = {
 
 const ACTOR_LABELS: Record<string, { label: string; cls: string }> = {
   EMPLOYEE_GROUP: { label: "موظفو الإدارة", cls: "bg-sky-50 text-sky-700 border-sky-200" },
+  BENEFICIARY: { label: "المستفيد", cls: "bg-amber-50 text-amber-800 border-amber-200" },
   APPLICANT: { label: "المستفيد", cls: "bg-amber-50 text-amber-800 border-amber-200" },
+  SYSTEM: { label: "النظام", cls: "bg-slate-100 text-slate-700 border-slate-300" },
   WSO2: { label: "تكامل WSO2 آلي", cls: "bg-indigo-50 text-indigo-700 border-indigo-200" },
 };
 
 export default function AdminWorkflowsPage() {
   const [viewMode, setViewMode] = useState<"designer" | "dictionaries">("designer");
   const [dictTab, setDictTab] = useState<"STAGE" | "ACTION" | "STATUS">("ACTION");
+  const [showFlowchart, setShowFlowchart] = useState(true);
+  const [stageTab, setStageTab] = useState<
+    "basic" | "transitions" | "actors" | "form" | "notifications"
+  >("transitions");
+  const [savingStageBasic, setSavingStageBasic] = useState(false);
 
   const [workflows, setWorkflows] = useState<WorkflowItem[]>([]);
   const [dictionaries, setDictionaries] = useState<DictItem[]>([]);
@@ -192,6 +208,59 @@ export default function AdminWorkflowsPage() {
 
   const selectedWf = workflows.find((w) => w.id === selectedWfId);
   const selectedStage = selectedWf?.stages.find((s) => s.id === selectedStageId);
+
+  const [stageBasicForm, setStageBasicForm] = useState({
+    nameAr: "",
+    actorType: "EMPLOYEE_GROUP",
+    beneficiaryStatus: "UNDER_REVIEW",
+    isStart: false,
+    isEnd: false,
+    allowApplicantCancel: false,
+  });
+
+  useEffect(() => {
+    if (!selectedStage) return;
+    setStageBasicForm({
+      nameAr: selectedStage.nameAr || "",
+      actorType: selectedStage.actorType || "EMPLOYEE_GROUP",
+      beneficiaryStatus:
+        selectedStage.beneficiaryStatus ||
+        (selectedStage.isEnd
+          ? "COMPLETED"
+          : selectedStage.actorType === "BENEFICIARY"
+            ? "RETURNED_TO_BENEFICIARY"
+            : "UNDER_REVIEW"),
+      isStart: Boolean(selectedStage.isStart),
+      isEnd: Boolean(selectedStage.isEnd),
+      allowApplicantCancel: Boolean(selectedStage.allowApplicantCancel),
+    });
+  }, [selectedStage]);
+
+  const handleSaveStageBasic = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedStage || !selectedWf) return;
+    setSavingStageBasic(true);
+    try {
+      const res = await fetch("/api/workflows/stages", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: selectedStage.id,
+          nameAr: stageBasicForm.nameAr.trim() || selectedStage.nameAr,
+          actorType: stageBasicForm.actorType,
+          beneficiaryStatus: stageBasicForm.beneficiaryStatus,
+          isStart: stageBasicForm.isStart,
+          isEnd: stageBasicForm.isEnd,
+          allowApplicantCancel: stageBasicForm.allowApplicantCancel,
+        }),
+      });
+      if (res.ok) {
+        await loadAll(selectedWf.id, selectedStage.id);
+      }
+    } finally {
+      setSavingStageBasic(false);
+    }
+  };
 
   const handleCreateWorkflow = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -380,67 +449,174 @@ export default function AdminWorkflowsPage() {
     (g) => !selectedStage?.actors.some((a) => a.groupId === g.id)
   );
 
+  const selectedStageIndex = selectedWf
+    ? selectedWf.stages.findIndex((s) => s.id === selectedStageId)
+    : -1;
+
+  const parseCount = (jsonStr?: string) => {
+    try {
+      const arr = JSON.parse(jsonStr || "[]");
+      return Array.isArray(arr) ? arr.length : 0;
+    } catch {
+      return 0;
+    }
+  };
+
   return (
-    <div className="space-y-5 text-xs">
-      {/* Clean Simplified Header */}
-      <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-extrabold text-slate-900 flex items-center gap-2">
-            <GitBranch className="w-5 h-5 text-[#1B8354]" />
-            مصمم مسارات العمل (Workflows)
-          </h1>
-          <p className="text-slate-500 mt-1">
-            اختر مسار العمل، ثم اضغط على أي مرحلة لتحديد أزرار الإجراءات والموظفين المسؤولين عنها.
-          </p>
+    <div className="space-y-4 text-xs">
+      {/* 1. Unified Compact Header + Workflow Selector */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-[#F0F7F4] text-[#1B8354] flex items-center justify-center shrink-0">
+              <GitBranch className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-lg font-extrabold text-slate-900">
+                مصمم مسارات العمل (Workflows)
+              </h1>
+              <p className="text-[11px] text-slate-500">
+                إدارة مسارات المعالجة، المراحل، الإجراءات، النماذج، والإشعارات التلقائية.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowFlowchart((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:border-[#1B8354] text-slate-700 font-bold cursor-pointer"
+            >
+              {showFlowchart ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              {showFlowchart ? "إخفاء المخطط" : "إظهار المخطط"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setViewMode((m) => (m === "designer" ? "dictionaries" : "designer"))
+              }
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border font-bold cursor-pointer transition ${
+                viewMode === "dictionaries"
+                  ? "bg-[#182A36] text-white border-[#182A36]"
+                  : "bg-white border-slate-300 text-slate-700 hover:border-[#1B8354]"
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              {viewMode === "dictionaries" ? "العودة لمصمم المسار" : "القواميس"}
+            </button>
+
+            <button
+              type="button"
+              disabled={workflows.length === 0}
+              onClick={openClonePanel}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#1B8354] bg-white hover:bg-[#F0F7F4] text-[#1B8354] font-bold cursor-pointer disabled:opacity-40"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              نسخ
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode("designer");
+                setShowCloneWf(false);
+                setShowNewWf((v) => !v);
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white font-bold cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              مسار جديد
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              setViewMode((m) => (m === "designer" ? "dictionaries" : "designer"))
-            }
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border font-bold cursor-pointer transition ${
-              viewMode === "dictionaries"
-                ? "bg-[#182A36] text-white border-[#182A36]"
-                : "bg-white border-slate-300 text-slate-700 hover:border-[#1B8354]"
-            }`}
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            {viewMode === "dictionaries" ? "العودة لمصمم المسار" : "القواميس المرجعية"}
-          </button>
+        {/* Workflow Selector Dropdown + Rename / Delete */}
+        {viewMode === "designer" && selectedWf && (
+          <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
+              <span className="font-bold text-slate-600">المسار الحالي:</span>
+              {editingWfId === selectedWf.id ? (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    autoFocus
+                    value={editingWfName}
+                    onChange={(e) => setEditingWfName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleRenameWorkflow(selectedWf);
+                      if (e.key === "Escape") setEditingWfId(null);
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-emerald-400 bg-white text-slate-900 font-bold w-64 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleRenameWorkflow(selectedWf)}
+                    className="p-1.5 rounded-lg bg-[#1B8354] text-white cursor-pointer"
+                    title="حفظ المسمى"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingWfId(null)}
+                    className="p-1.5 rounded-lg bg-slate-200 text-slate-700 cursor-pointer"
+                    title="إلغاء"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <select
+                    value={selectedWfId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSelectedWfId(nextId);
+                      const nextWf = workflows.find((w) => w.id === nextId);
+                      setSelectedStageId(nextWf?.stages[0]?.id || "");
+                    }}
+                    className="min-w-[260px] max-w-md px-3 py-2 rounded-lg border border-slate-300 bg-[#F8FAF9] font-extrabold text-slate-900 cursor-pointer focus:outline-none focus:border-[#1B8354]"
+                  >
+                    {workflows.map((wf) => (
+                      <option key={wf.id} value={wf.id}>
+                        {wf.nameAr} ({wf.stages.length} مراحل • {wf._count?.services || 0} خدمات)
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingWfId(selectedWf.id);
+                      setEditingWfName(selectedWf.nameAr);
+                    }}
+                    title="تعديل مسمى المسار"
+                    className="p-2 rounded-lg border border-slate-200 hover:border-[#1B8354] text-slate-600 hover:text-[#1B8354] cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  {!selectedWf.isDefault && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteWorkflow(selectedWf)}
+                      title="حذف مسار العمل"
+                      className="p-2 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
 
-          <Link
-            href="/admin/permissions"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:border-[#1B8354] text-slate-700 font-bold"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-[#1B8354]" />
-            المجموعات والصلاحيات
-          </Link>
-
-          <button
-            type="button"
-            disabled={workflows.length === 0}
-            onClick={openClonePanel}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#1B8354] bg-white hover:bg-[#F0F7F4] text-[#1B8354] font-bold cursor-pointer disabled:opacity-40"
-          >
-            <Copy className="w-3.5 h-3.5" />
-            نسخ مسار عمل
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setViewMode("designer");
-              setShowCloneWf(false);
-              setShowNewWf((v) => !v);
-            }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white font-bold cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            مسار عمل جديد
-          </button>
-        </div>
+            <Link
+              href="/admin/permissions"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[#1B8354]" />
+              إدارة المجموعات والصلاحيات
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* Clone Existing Workflow Form */}
@@ -640,184 +816,82 @@ export default function AdminWorkflowsPage() {
           </div>
         </div>
       ) : (
-        /* MAIN VISUAL WORKFLOW DESIGNER */
-        <div className="space-y-5">
-          {/* 1. Workflow Switcher Pills */}
-          <div className="flex flex-wrap items-center gap-2">
-            {workflows.map((wf) => {
-              const active = wf.id === selectedWfId;
-              const isEditing = editingWfId === wf.id;
-              return (
+        /* COMBINED WORKFLOW DESIGNER */
+        <div className="space-y-4">
+          {/* Quick Stats Strip */}
+          {selectedWf && (
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              {[
+                {
+                  label: "مراحل المسار",
+                  value: selectedWf.stages.length,
+                  cls: "text-[#1B8354] bg-[#F0F7F4] border-emerald-200",
+                },
+                {
+                  label: "إجمالي الإجراءات",
+                  value: selectedWf.stages.reduce((acc, s) => acc + s.transitions.length, 0),
+                  cls: "text-sky-700 bg-sky-50 border-sky-200",
+                },
+                {
+                  label: "مجموعات مشاركة",
+                  value: new Set(selectedWf.stages.flatMap((s) => s.actors.map((a) => a.groupId))).size,
+                  cls: "text-indigo-700 bg-indigo-50 border-indigo-200",
+                },
+                {
+                  label: "مراحل النهاية",
+                  value: selectedWf.stages.filter((s) => s.isEnd).length,
+                  cls: "text-slate-800 bg-slate-100 border-slate-200",
+                },
+                {
+                  label: "الخدمات المرتبطة",
+                  value: selectedWf._count?.services || 0,
+                  cls: "text-amber-800 bg-amber-50 border-amber-200",
+                },
+              ].map((stat) => (
                 <div
-                  key={wf.id}
-                  onClick={() => {
-                    if (isEditing) return;
-                    setSelectedWfId(wf.id);
-                    setSelectedStageId(wf.stages[0]?.id || "");
-                  }}
-                  className={`px-4 py-2.5 rounded-xl border text-right transition cursor-pointer flex items-center gap-2.5 ${
-                    active
-                      ? "bg-[#182A36] text-white border-[#182A36] shadow-xs"
-                      : "bg-white text-slate-700 border-slate-200 hover:border-[#1B8354]"
-                  }`}
+                  key={stat.label}
+                  className={`px-4 py-2.5 rounded-xl border flex items-center justify-between ${stat.cls}`}
                 >
-                  <GitBranch className={`w-4 h-4 shrink-0 ${active ? "text-[#4ADE80]" : "text-[#1B8354]"}`} />
-                  {isEditing ? (
-                    <div
-                      className="flex items-center gap-1.5"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <input
-                        autoFocus
-                        value={editingWfName}
-                        onChange={(e) => setEditingWfName(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") handleRenameWorkflow(wf);
-                          if (e.key === "Escape") setEditingWfId(null);
-                        }}
-                        className="px-2 py-1 rounded border border-emerald-400 bg-white text-slate-900 text-xs font-bold w-44 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleRenameWorkflow(wf)}
-                        title="حفظ المسمى"
-                        className="p-1 rounded bg-[#1B8354] hover:bg-[#146C43] text-white cursor-pointer"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingWfId(null)}
-                        title="إلغاء"
-                        className="p-1 rounded bg-slate-200 hover:bg-slate-300 text-slate-700 cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      <div>
-                        <div className="font-bold text-xs">{wf.nameAr}</div>
-                        <div className={`text-[10px] ${active ? "text-slate-300" : "text-slate-400"}`}>
-                          {wf.stages.length} مراحل • {wf._count?.services || 0} خدمات مرتبطة
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-0.5 mr-1">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setEditingWfId(wf.id);
-                            setEditingWfName(wf.nameAr);
-                          }}
-                          title="تعديل مسمى مسار العمل"
-                          className={`p-1.5 rounded-lg transition cursor-pointer ${
-                            active
-                              ? "text-emerald-200 hover:bg-white/10 hover:text-white"
-                              : "text-slate-500 hover:bg-slate-100 hover:text-[#1B8354]"
-                          }`}
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        {!wf.isDefault && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDeleteWorkflow(wf);
-                            }}
-                            title="حذف مسار العمل"
-                            className={`p-1.5 rounded-lg transition cursor-pointer ${
-                              active
-                                ? "text-rose-300 hover:bg-rose-500/20 hover:text-rose-200"
-                                : "text-rose-500 hover:bg-rose-50"
-                            }`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </>
-                  )}
+                  <span className="font-bold text-[11px]">{stat.label}</span>
+                  <span className="text-base font-extrabold font-mono">{stat.value}</span>
                 </div>
-              );
-            })}
-          </div>
-
-          {/* 2. Interactive Visual Flow Strip (Shows the entire journey in one glance) */}
-          {selectedWf && selectedWf.stages.length > 0 && (
-            <div className="bg-white rounded-xl border border-slate-200 p-4">
-              <div className="text-[11px] font-bold text-slate-500 mb-3">
-                نظرة سريعة على تسلسل المراحل (اضغط على أي مرحلة لتعديلها):
-              </div>
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                {(() => {
-                  const forwardStages = selectedWf.stages.filter((st) =>
-                    isForwardWorkflowStage(st)
-                  );
-                  return forwardStages.map((st, idx) => {
-                    const active = st.id === selectedStageId;
-                    return (
-                      <React.Fragment key={st.id}>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedStageId(st.id)}
-                          className={`shrink-0 px-3.5 py-2 rounded-lg border text-right transition cursor-pointer flex items-center gap-2 ${
-                            active
-                              ? "bg-[#F0F7F4] border-[#1B8354] ring-1 ring-[#1B8354] text-[#146C43]"
-                              : st.isEnd
-                                ? "bg-slate-50 border-slate-300 text-slate-700 hover:border-slate-400"
-                                : "bg-white border-slate-200 text-slate-700 hover:border-[#1B8354]"
-                          }`}
-                        >
-                          <span
-                            className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 ${
-                              active
-                                ? "bg-[#1B8354] text-white"
-                                : st.isEnd
-                                  ? "bg-slate-700 text-white"
-                                  : "bg-slate-200 text-slate-700"
-                            }`}
-                          >
-                            {idx + 1}
-                          </span>
-                          <span className="font-bold whitespace-nowrap">{st.nameAr}</span>
-                        </button>
-                        {idx < forwardStages.length - 1 && (
-                          <ArrowLeft className="w-4 h-4 text-slate-300 shrink-0" />
-                        )}
-                      </React.Fragment>
-                    );
-                  });
-                })()}
-              </div>
+              ))}
             </div>
           )}
 
-          {/* 3. Master-Detail Split: Right = Stage Cards | Left = Selected Stage Inspector */}
+          {/* Interactive Visual Flowchart (Collapsible) */}
+          {showFlowchart && selectedWf && selectedWf.stages.length > 0 && (
+            <WorkflowVisualFlowchart
+              stages={selectedWf.stages}
+              selectedStageId={selectedStageId}
+              onSelectStage={setSelectedStageId}
+            />
+          )}
+
+          {/* Master-Detail Split: Right = Stages List | Left = 5-Tab Stage Inspector */}
           {selectedWf && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* RIGHT COLUMN (5 cols): Clean Stage Cards List */}
-              <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 overflow-hidden">
-                <div className="px-4 py-3.5 bg-[#F8FAF9] border-b border-slate-200 flex items-center justify-between">
-                  <h2 className="font-extrabold text-slate-900 text-sm">
+              {/* RIGHT COLUMN (4 cols): Compact Stages List */}
+              <div className="lg:col-span-4 bg-white rounded-xl border border-slate-200 overflow-hidden">
+                <div className="px-4 py-3 bg-[#F8FAF9] border-b border-slate-200 flex items-center justify-between">
+                  <h2 className="font-extrabold text-slate-900 text-sm flex items-center gap-1.5">
+                    <Layers className="w-4 h-4 text-[#1B8354]" />
                     مراحل المسار ({selectedWf.stages.length})
                   </h2>
                   <button
                     type="button"
                     onClick={() => setShowNewStage((v) => !v)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white font-bold cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white font-bold cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    إضافة مرحلة
+                    مرحلة جديدة
                   </button>
                 </div>
 
-                {/* Compact Inline Add Stage Form */}
                 {showNewStage && (
                   <form
                     onSubmit={handleAddStage}
-                    className="p-4 bg-[#F0F7F4] border-b border-emerald-200 space-y-3"
+                    className="p-3.5 bg-[#F0F7F4] border-b border-emerald-200 space-y-2.5"
                   >
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">اسم المرحلة *</label>
@@ -826,18 +900,18 @@ export default function AdminWorkflowsPage() {
                         value={newStage.nameAr}
                         onChange={(e) => setNewStage({ ...newStage, nameAr: e.target.value })}
                         placeholder="مثال: مراجعة اللجنة الفنية"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white"
                       />
                     </div>
                     <div>
-                      <label className="block font-bold text-slate-700 mb-1">مين ينفذ هذه المرحلة؟</label>
+                      <label className="block font-bold text-slate-700 mb-1">من ينفذ المرحلة؟</label>
                       <select
                         value={newStage.actorType}
                         onChange={(e) => setNewStage({ ...newStage, actorType: e.target.value })}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold"
                       >
                         <option value="EMPLOYEE_GROUP">موظفو الإدارة (مراجعة وقرار)</option>
-                        <option value="APPLICANT">المستفيد (استكمال بيانات)</option>
+                        <option value="BENEFICIARY">المستفيد (تعديل أو دفع رسوم)</option>
                         <option value="WSO2">تكامل آلي عبر WSO2</option>
                       </select>
                     </div>
@@ -849,7 +923,7 @@ export default function AdminWorkflowsPage() {
                           onChange={(e) => setNewStage({ ...newStage, isStart: e.target.checked })}
                           className="accent-[#1B8354]"
                         />
-                        <span>مرحلة بداية</span>
+                        <span>بداية</span>
                       </label>
                       <label className="inline-flex items-center gap-1.5 cursor-pointer">
                         <input
@@ -858,29 +932,28 @@ export default function AdminWorkflowsPage() {
                           onChange={(e) => setNewStage({ ...newStage, isEnd: e.target.checked })}
                           className="accent-[#1B8354]"
                         />
-                        <span>مرحلة نهاية (إغلاق)</span>
+                        <span>نهاية</span>
                       </label>
                     </div>
                     <div className="flex justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => setShowNewStage(false)}
-                        className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold cursor-pointer"
+                        className="px-3 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold cursor-pointer"
                       >
                         إلغاء
                       </button>
                       <button
                         type="submit"
-                        className="px-4 py-1.5 rounded-lg bg-[#1B8354] text-white font-bold cursor-pointer"
+                        className="px-3.5 py-1 rounded-lg bg-[#1B8354] text-white font-bold cursor-pointer"
                       >
-                        حفظ المرحلة
+                        حفظ
                       </button>
                     </div>
                   </form>
                 )}
 
-                {/* Vertical Cards */}
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-slate-100 max-h-[680px] overflow-y-auto">
                   {selectedWf.stages.map((st, idx) => {
                     const active = st.id === selectedStageId;
                     const actorMeta = ACTOR_LABELS[st.actorType] || ACTOR_LABELS.EMPLOYEE_GROUP;
@@ -888,15 +961,15 @@ export default function AdminWorkflowsPage() {
                       <div
                         key={st.id}
                         onClick={() => setSelectedStageId(st.id)}
-                        className={`p-4 cursor-pointer transition flex items-start justify-between gap-3 ${
+                        className={`p-3.5 cursor-pointer transition flex items-start justify-between gap-2 ${
                           active
                             ? "bg-[#F0F7F4] border-r-4 border-r-[#1B8354]"
                             : "hover:bg-slate-50"
                         }`}
                       >
-                        <div className="flex items-start gap-3">
+                        <div className="flex items-start gap-2.5">
                           <span
-                            className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs shrink-0 mt-0.5 ${
+                            className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-[11px] shrink-0 mt-0.5 ${
                               active
                                 ? "bg-[#1B8354] text-white"
                                 : st.isEnd
@@ -906,25 +979,25 @@ export default function AdminWorkflowsPage() {
                           >
                             {idx + 1}
                           </span>
-                          <div className="space-y-1.5">
-                            <div className="font-bold text-slate-900 text-sm leading-snug">
+                          <div className="space-y-1">
+                            <div className="font-bold text-slate-900 text-xs leading-snug">
                               {st.nameAr}
                             </div>
-                            <div className="flex flex-wrap items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1">
                               <span
-                                className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${actorMeta.cls}`}
+                                className={`px-1.5 py-0.5 rounded border text-[9px] font-bold ${actorMeta.cls}`}
                               >
                                 {actorMeta.label}
                               </span>
                               {st.isStart && (
-                                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[10px] font-bold">
-                                  <PlayCircle className="w-3 h-3" />
+                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[9px] font-bold">
+                                  <PlayCircle className="w-2.5 h-2.5" />
                                   بداية
                                 </span>
                               )}
                               {st.isEnd && (
-                                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-slate-800 text-white text-[10px] font-bold">
-                                  <Flag className="w-3 h-3" />
+                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-800 text-white text-[9px] font-bold">
+                                  <Flag className="w-2.5 h-2.5" />
                                   نهاية
                                 </span>
                               )}
@@ -932,13 +1005,9 @@ export default function AdminWorkflowsPage() {
                           </div>
                         </div>
 
-                        <div className="text-left shrink-0 space-y-1">
-                          <div className="text-[11px] font-bold text-[#1B8354]">
-                            {st.transitions.length} إجراءات
-                          </div>
-                          <div className="text-[10px] text-slate-400">
-                            {st.actors.length} مجموعات
-                          </div>
+                        <div className="text-left shrink-0 text-[10px] text-slate-500">
+                          <div className="font-bold text-[#1B8354]">{st.transitions.length} إجراءات</div>
+                          <div>{st.actors.length} مجموعات</div>
                         </div>
                       </div>
                     );
@@ -946,338 +1015,524 @@ export default function AdminWorkflowsPage() {
                 </div>
               </div>
 
-              {/* LEFT COLUMN (7 cols): Crystal-Clear Selected Stage Inspector */}
-              <div className="lg:col-span-7 space-y-5">
+              {/* LEFT COLUMN (8 cols): 5-Tab Stage Inspector */}
+              <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200 overflow-hidden">
                 {selectedStage ? (
                   <>
-                    {/* Stage Title Header */}
-                    <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div>
-                          <div className="text-[11px] text-slate-400 font-semibold">
-                            إعدادات المرحلة رقم {selectedStage.order}
-                          </div>
-                          <h2 className="text-lg font-extrabold text-slate-900 mt-0.5">
-                            {selectedStage.nameAr}
-                          </h2>
+                    {/* Stage Header + Prev/Next Stage Navigation */}
+                    <div className="px-5 py-4 bg-[#F8FAF9] border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-[11px] text-slate-400 font-semibold">
+                          المرحلة رقم {selectedStageIndex + 1} من {selectedWf.stages.length}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteStage(selectedStage.id)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 font-bold cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          حذف المرحلة
-                        </button>
+                        <h2 className="text-base font-extrabold text-slate-900 mt-0.5">
+                          {selectedStage.nameAr}
+                        </h2>
                       </div>
 
-                      <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                        <div>
-                          <div className="text-xs font-bold text-slate-700">
-                            الحالة الظاهرة للمستفيد الخارجي في هذه المرحلة
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            يرى المستفيد هذه الحالة الموحّدة فقط دون الاطلاع على المراحل الداخلية.
-                          </div>
-                        </div>
-                        <select
-                          value={
-                            selectedStage.beneficiaryStatus ||
-                            (selectedStage.isEnd
-                              ? "COMPLETED"
-                              : selectedStage.actorType === "BENEFICIARY"
-                                ? "RETURNED_TO_BENEFICIARY"
-                                : "UNDER_REVIEW")
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={selectedStageIndex <= 0}
+                          onClick={() =>
+                            setSelectedStageId(selectedWf.stages[selectedStageIndex - 1].id)
                           }
-                          onChange={async (e) => {
-                            const nextVal = e.target.value;
-                            await fetch("/api/workflows/stages", {
-                              method: "PUT",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({
-                                id: selectedStage.id,
-                                beneficiaryStatus: nextVal,
-                              }),
-                            });
-                            await loadAll(selectedWf.id, selectedStage.id);
-                          }}
-                          className="px-3 py-1.5 rounded-lg border border-emerald-300 bg-[#F0F7F4] text-[#146C43] text-xs font-bold cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-bold disabled:opacity-40 cursor-pointer"
                         >
-                          <option value="UNDER_REVIEW">تحت الإجراء</option>
-                          <option value="RETURNED_TO_BENEFICIARY">تم إرجاع الطلب للمستفيد</option>
-                          <option value="AWAITING_PAYMENT">بانتظار الدفع</option>
-                          <option value="COMPLETED">الطلب مكتمل</option>
-                        </select>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                          السابقة
+                        </button>
+                        <button
+                          type="button"
+                          disabled={selectedStageIndex >= selectedWf.stages.length - 1}
+                          onClick={() =>
+                            setSelectedStageId(selectedWf.stages[selectedStageIndex + 1].id)
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-bold disabled:opacity-40 cursor-pointer"
+                        >
+                          التالية
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
 
-                    {/* Section 1: Stage Actions / Transitions (Visual Rules) */}
-                    <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-                      <div className="px-5 py-3.5 bg-[#F8FAF9] border-b border-slate-200 flex items-center justify-between">
-                        <div>
-                          <h3 className="font-extrabold text-slate-900 text-sm">
-                            1. الإجراءات المتاحة في هذه المرحلة
-                          </h3>
-                          <p className="text-[11px] text-slate-500">
-                            ما هي الأزرار التي ستظهر للموظف هنا وإلى أي مرحلة ينتقل الطلب بعدها؟
-                          </p>
-                        </div>
-                        {!selectedStage.isEnd && (
+                    {/* 5 Clean Stage Inspector Tabs */}
+                    <div className="px-4 pt-3 border-b border-slate-200 flex items-center gap-1 overflow-x-auto bg-slate-50/60">
+                      {(
+                        [
+                          {
+                            key: "basic",
+                            label: "البيانات الأساسية",
+                            icon: SlidersHorizontal,
+                            count: null,
+                          },
+                          {
+                            key: "transitions",
+                            label: "الإجراءات والانتقالات",
+                            icon: ArrowLeft,
+                            count: selectedStage.transitions.length,
+                          },
+                          {
+                            key: "actors",
+                            label: "المجموعات والصلاحيات",
+                            icon: Users,
+                            count: selectedStage.actors.length,
+                          },
+                          {
+                            key: "form",
+                            label: "نموذج المرحلة",
+                            icon: ClipboardList,
+                            count: parseCount(selectedStage.stageFormSchema),
+                          },
+                          {
+                            key: "notifications",
+                            label: "الإشعارات",
+                            icon: BellRing,
+                            count: parseCount(selectedStage.notifications),
+                          },
+                        ] as const
+                      ).map((tab) => {
+                        const Icon = tab.icon;
+                        const active = stageTab === tab.key;
+                        return (
                           <button
+                            key={tab.key}
                             type="button"
-                            onClick={() => setShowNewTrans((v) => !v)}
-                            className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-[#182A36] hover:bg-slate-800 text-white font-bold cursor-pointer"
+                            onClick={() => setStageTab(tab.key)}
+                            className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-t-lg border-b-2 text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                              active
+                                ? "border-[#1B8354] bg-white text-[#146C43]"
+                                : "border-transparent text-slate-500 hover:text-slate-800"
+                            }`}
                           >
-                            <Plus className="w-3.5 h-3.5" />
-                            إضافة إجراء
+                            <Icon className="w-3.5 h-3.5" />
+                            <span>{tab.label}</span>
+                            {tab.count !== null && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+                                  active
+                                    ? "bg-[#E6F4EC] text-[#146C43]"
+                                    : "bg-slate-200 text-slate-600"
+                                }`}
+                              >
+                                {tab.count}
+                              </span>
+                            )}
                           </button>
-                        )}
-                      </div>
+                        );
+                      })}
+                    </div>
 
-                      {showNewTrans && (
-                        <form
-                          onSubmit={handleAddTransition}
-                          className="p-4 bg-slate-50 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
-                        >
-                          <div className="sm:col-span-4">
-                            <label className="block font-bold text-slate-700 mb-1">نص الزر *</label>
-                            <input
-                              required
-                              value={newTrans.actionNameAr}
-                              onChange={(e) =>
-                                setNewTrans({ ...newTrans, actionNameAr: e.target.value })
-                              }
-                              placeholder="مثال: قبول الطلب"
-                              className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"
-                            />
-                          </div>
-                          <div className="sm:col-span-3">
-                            <label className="block font-bold text-slate-700 mb-1">لون الزر</label>
-                            <select
-                              value={newTrans.actionColor}
-                              onChange={(e) =>
-                                setNewTrans({ ...newTrans, actionColor: e.target.value })
-                              }
-                              className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
-                            >
-                              <option value="green">أخضر (موافقة)</option>
-                              <option value="amber">أصفر (إرجاع)</option>
-                              <option value="slate">رمادي (تعليق)</option>
-                              <option value="red">أحمر (رفض)</option>
-                              <option value="indigo">أزرق (تحويل)</option>
-                            </select>
-                          </div>
-                          <div className="sm:col-span-5">
-                            <label className="block font-bold text-slate-700 mb-1">
-                              ينتقل الطلب إلى المرحلة *
-                            </label>
-                            <select
-                              required
-                              value={newTrans.toStageCode}
-                              onChange={(e) =>
-                                setNewTrans({ ...newTrans, toStageCode: e.target.value })
-                              }
-                              className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
-                            >
-                              <option value="">-- اختر المرحلة التالية --</option>
-                              {selectedWf.stages.map((st) => (
-                                <option key={st.code} value={st.code}>
-                                  {st.nameAr}
+                    {/* Active Tab Content */}
+                    <div className="p-5">
+                      {/* TAB 1: Basic Info + Beneficiary Status */}
+                      {stageTab === "basic" && (
+                        <form onSubmit={handleSaveStageBasic} className="space-y-4">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                              <label className="block font-bold text-slate-700 mb-1">
+                                اسم المرحلة *
+                              </label>
+                              <input
+                                required
+                                value={stageBasicForm.nameAr}
+                                onChange={(e) =>
+                                  setStageBasicForm({ ...stageBasicForm, nameAr: e.target.value })
+                                }
+                                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-bold text-slate-700 mb-1">
+                                من ينفذ المرحلة؟
+                              </label>
+                              <select
+                                value={stageBasicForm.actorType}
+                                onChange={(e) =>
+                                  setStageBasicForm({
+                                    ...stageBasicForm,
+                                    actorType: e.target.value,
+                                  })
+                                }
+                                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
+                              >
+                                <option value="EMPLOYEE_GROUP">موظفو الإدارة</option>
+                                <option value="BENEFICIARY">المستفيد (تعديل أو دفع)</option>
+                                <option value="SYSTEM">النظام (نهاية / إغلاق)</option>
+                                <option value="WSO2">تكامل آلي WSO2</option>
+                              </select>
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="block font-bold text-slate-700 mb-1">
+                                الحالة الظاهرة للمستفيد الخارجي في هذه المرحلة
+                              </label>
+                              <select
+                                value={stageBasicForm.beneficiaryStatus}
+                                onChange={(e) =>
+                                  setStageBasicForm({
+                                    ...stageBasicForm,
+                                    beneficiaryStatus: e.target.value,
+                                  })
+                                }
+                                className="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-[#F0F7F4] text-[#146C43] font-bold"
+                              >
+                                <option value="UNDER_REVIEW">تحت الإجراء</option>
+                                <option value="RETURNED_TO_BENEFICIARY">
+                                  تم إرجاع الطلب للمستفيد
                                 </option>
-                              ))}
-                            </select>
+                                <option value="AWAITING_PAYMENT">بانتظار الدفع</option>
+                                <option value="COMPLETED">الطلب مكتمل</option>
+                              </select>
+                            </div>
                           </div>
-                          <div className="sm:col-span-8">
-                            <label className="inline-flex items-center gap-2 cursor-pointer font-bold text-slate-700">
+
+                          <div className="flex flex-wrap gap-5 pt-2 border-t border-slate-100">
+                            <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
                               <input
                                 type="checkbox"
-                                checked={newTrans.requiresComment}
+                                checked={stageBasicForm.isStart}
                                 onChange={(e) =>
-                                  setNewTrans({ ...newTrans, requiresComment: e.target.checked })
+                                  setStageBasicForm({
+                                    ...stageBasicForm,
+                                    isStart: e.target.checked,
+                                  })
                                 }
                                 className="accent-[#1B8354] w-4 h-4"
                               />
-                              <span>إلزام الموظف بكتابة تعليق / سبب للمستفيد عند الضغط على هذا الزر</span>
+                              <span>مرحلة بداية</span>
+                            </label>
+                            <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                              <input
+                                type="checkbox"
+                                checked={stageBasicForm.isEnd}
+                                onChange={(e) =>
+                                  setStageBasicForm({
+                                    ...stageBasicForm,
+                                    isEnd: e.target.checked,
+                                  })
+                                }
+                                className="accent-[#1B8354] w-4 h-4"
+                              />
+                              <span>مرحلة نهاية (إغلاق الطلب)</span>
+                            </label>
+                            <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                              <input
+                                type="checkbox"
+                                checked={stageBasicForm.allowApplicantCancel}
+                                onChange={(e) =>
+                                  setStageBasicForm({
+                                    ...stageBasicForm,
+                                    allowApplicantCancel: e.target.checked,
+                                  })
+                                }
+                                className="accent-[#1B8354] w-4 h-4"
+                              />
+                              <span>السماح للمستفيد بإلغاء الطلب</span>
                             </label>
                           </div>
-                          <div className="sm:col-span-4 flex justify-end gap-2">
+
+                          <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
                             <button
                               type="button"
-                              onClick={() => setShowNewTrans(false)}
-                              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold cursor-pointer"
+                              onClick={() => handleDeleteStage(selectedStage.id)}
+                              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 font-bold cursor-pointer"
                             >
-                              إلغاء
+                              <Trash2 className="w-3.5 h-3.5" />
+                              حذف المرحلة
                             </button>
+
                             <button
                               type="submit"
-                              className="px-4 py-1.5 rounded-lg bg-[#1B8354] text-white font-bold cursor-pointer"
+                              disabled={savingStageBasic}
+                              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white font-bold cursor-pointer disabled:opacity-50"
                             >
-                              حفظ الإجراء
+                              <Save className="w-3.5 h-3.5" />
+                              {savingStageBasic ? "جاري الحفظ..." : "حفظ بيانات المرحلة"}
                             </button>
                           </div>
                         </form>
                       )}
 
-                      <div className="p-4 space-y-2.5">
-                        {selectedStage.isEnd ? (
-                          <div className="p-4 rounded-lg bg-slate-50 text-slate-500 text-center flex items-center justify-center gap-2">
-                            <CheckCircle2 className="w-4 h-4 text-[#1B8354]" />
-                            هذه مرحلة نهاية (يُغلق الطلب عند الوصول إليها).
-                          </div>
-                        ) : selectedStage.transitions.length === 0 ? (
-                          <div className="p-6 rounded-lg border border-dashed border-slate-300 text-center text-slate-400">
-                            لا توجد إجراءات مضافة لهذه المرحلة بعد. اضغط «إضافة إجراء» بالأعلى.
-                          </div>
-                        ) : (
-                          selectedStage.transitions.map((tr) => (
-                            <div
-                              key={tr.id}
-                              className="p-3.5 rounded-xl border border-slate-200 hover:border-slate-300 bg-white flex flex-wrap items-center justify-between gap-3"
-                            >
-                              <div className="flex flex-wrap items-center gap-3">
-                                <span
-                                  className={`inline-block min-w-[130px] text-center px-3.5 py-1.5 rounded-lg font-bold ${
-                                    ACTION_COLOR_CLASS[tr.actionColor] || ACTION_COLOR_CLASS.green
-                                  }`}
-                                >
-                                  {tr.actionNameAr}
-                                </span>
-                                <ArrowLeft className="w-4 h-4 text-slate-400" />
-                                <div>
-                                  <div className="text-[10px] text-slate-400">ينتقل الطلب إلى:</div>
-                                  <div className="font-bold text-slate-900">
-                                    {tr.toStageNameAr || tr.toStageCode}
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-2.5">
-                                {tr.requiresComment && (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold">
-                                    <MessageSquareWarning className="w-3.5 h-3.5" />
-                                    يتطلب تعليقاً
-                                  </span>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteTransition(tr.id)}
-                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                                  title="حذف الإجراء"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </div>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Section 2: Authorized Employee Groups (Inline Chips) */}
-                    {selectedStage.actorType === "EMPLOYEE_GROUP" && (
-                      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-                        <div className="px-5 py-3.5 bg-[#F8FAF9] border-b border-slate-200">
-                          <h3 className="font-extrabold text-slate-900 text-sm flex items-center gap-1.5">
-                            <Users className="w-4 h-4 text-[#1B8354]" />
-                            2. المجموعات المخوّلة بمعالجة هذه المرحلة
-                          </h3>
-                          <p className="text-[11px] text-slate-500 mt-0.5">
-                            اختر مجموعات الموظفين التي سيظهر لها الطلب في «الوارد» بهذه المرحلة.
-                          </p>
-                        </div>
-
-                        <div className="p-4 space-y-4">
-                          <div className="flex flex-wrap gap-2">
-                            {selectedStage.actors.length === 0 ? (
-                              <span className="text-slate-400">
-                                لم يتم تحديد مجموعات موظفين بعد.
-                              </span>
-                            ) : (
-                              selectedStage.actors.map((a) => (
-                                <span
-                                  key={a.id}
-                                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F0F7F4] border border-emerald-200 text-[#146C43] font-bold"
-                                >
-                                  <UserCheck className="w-3.5 h-3.5" />
-                                  <span>{a.group.nameAr}</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveActor(a.id)}
-                                    className="text-emerald-700/60 hover:text-rose-600 cursor-pointer"
-                                  >
-                                    <X className="w-3.5 h-3.5" />
-                                  </button>
-                                </span>
-                              ))
+                      {/* TAB 2: Stage Transitions */}
+                      {stageTab === "transitions" && (
+                        <div className="space-y-4">
+                          <div className="flex items-center justify-between">
+                            <p className="text-[11px] text-slate-500">
+                              الأزرار التي ستظهر للموظف في هذه المرحلة والمرحلة التالية لكل زر.
+                            </p>
+                            {!selectedStage.isEnd && (
+                              <button
+                                type="button"
+                                onClick={() => setShowNewTrans((v) => !v)}
+                                className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-[#182A36] hover:bg-slate-800 text-white font-bold cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                إضافة إجراء
+                              </button>
                             )}
                           </div>
 
-                          {availableGroupsToAdd.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
-                              <select
-                                value={addGroupId}
-                                onChange={(e) => setAddGroupId(e.target.value)}
-                                className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-slate-300 bg-white"
-                              >
-                                <option value="">+ اختر مجموعة لإضافتها لهذه المرحلة...</option>
-                                {availableGroupsToAdd.map((g) => (
-                                  <option key={g.id} value={g.id}>
-                                    {g.nameAr}
-                                  </option>
-                                ))}
-                              </select>
-                              <button
-                                type="button"
-                                disabled={!addGroupId}
-                                onClick={handleAddActor}
-                                className="px-4 py-2 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white font-bold disabled:opacity-40 cursor-pointer"
-                              >
-                                إضافة
-                              </button>
-                            </div>
+                          {showNewTrans && (
+                            <form
+                              onSubmit={handleAddTransition}
+                              className="p-4 bg-slate-50 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
+                            >
+                              <div className="sm:col-span-4">
+                                <label className="block font-bold text-slate-700 mb-1">
+                                  نص الزر *
+                                </label>
+                                <input
+                                  required
+                                  value={newTrans.actionNameAr}
+                                  onChange={(e) =>
+                                    setNewTrans({ ...newTrans, actionNameAr: e.target.value })
+                                  }
+                                  placeholder="مثال: قبول الطلب"
+                                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"
+                                />
+                              </div>
+                              <div className="sm:col-span-3">
+                                <label className="block font-bold text-slate-700 mb-1">
+                                  لون الزر
+                                </label>
+                                <select
+                                  value={newTrans.actionColor}
+                                  onChange={(e) =>
+                                    setNewTrans({ ...newTrans, actionColor: e.target.value })
+                                  }
+                                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
+                                >
+                                  <option value="green">أخضر (موافقة)</option>
+                                  <option value="amber">أصفر (إرجاع)</option>
+                                  <option value="slate">رمادي (تعليق)</option>
+                                  <option value="red">أحمر (رفض)</option>
+                                  <option value="indigo">أزرق (تحويل / دفع)</option>
+                                </select>
+                              </div>
+                              <div className="sm:col-span-5">
+                                <label className="block font-bold text-slate-700 mb-1">
+                                  ينتقل الطلب إلى المرحلة *
+                                </label>
+                                <select
+                                  required
+                                  value={newTrans.toStageCode}
+                                  onChange={(e) =>
+                                    setNewTrans({ ...newTrans, toStageCode: e.target.value })
+                                  }
+                                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
+                                >
+                                  <option value="">-- اختر المرحلة التالية --</option>
+                                  {selectedWf.stages.map((st) => (
+                                    <option key={st.code} value={st.code}>
+                                      {st.nameAr}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div className="sm:col-span-8">
+                                <label className="inline-flex items-center gap-2 cursor-pointer font-bold text-slate-700">
+                                  <input
+                                    type="checkbox"
+                                    checked={newTrans.requiresComment}
+                                    onChange={(e) =>
+                                      setNewTrans({
+                                        ...newTrans,
+                                        requiresComment: e.target.checked,
+                                      })
+                                    }
+                                    className="accent-[#1B8354] w-4 h-4"
+                                  />
+                                  <span>إلزام الموظف بكتابة تعليق / سبب عند الضغط على هذا الزر</span>
+                                </label>
+                              </div>
+                              <div className="sm:col-span-4 flex justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setShowNewTrans(false)}
+                                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold cursor-pointer"
+                                >
+                                  إلغاء
+                                </button>
+                                <button
+                                  type="submit"
+                                  className="px-4 py-1.5 rounded-lg bg-[#1B8354] text-white font-bold cursor-pointer"
+                                >
+                                  حفظ الإجراء
+                                </button>
+                              </div>
+                            </form>
                           )}
-                        </div>
-                      </div>
-                    )}
 
-                    {/* Section 3: Stage-Bound Employee Form Designer */}
-                    {selectedStage.actorType === "EMPLOYEE_GROUP" && !selectedStage.isEnd && (
-                      <StageFormBuilder
-                        stageId={selectedStage.id}
-                        stageName={selectedStage.nameAr}
-                        initialSchemaJson={selectedStage.stageFormSchema}
-                        groups={groups}
-                        onSaved={() => loadAll(selectedWf.id, selectedStage.id)}
-                      />
-                    )}
+                          <div className="space-y-2.5">
+                            {selectedStage.isEnd ? (
+                              <div className="p-4 rounded-lg bg-slate-50 text-slate-500 text-center flex items-center justify-center gap-2">
+                                <CheckCircle2 className="w-4 h-4 text-[#1B8354]" />
+                                هذه مرحلة نهاية (يُغلق الطلب عند الوصول إليها).
+                              </div>
+                            ) : selectedStage.transitions.length === 0 ? (
+                              <div className="p-6 rounded-lg border border-dashed border-slate-300 text-center text-slate-400">
+                                لا توجد إجراءات مضافة لهذه المرحلة بعد. اضغط «إضافة إجراء» بالأعلى.
+                              </div>
+                            ) : (
+                              selectedStage.transitions.map((tr) => (
+                                <div
+                                  key={tr.id}
+                                  className="p-3.5 rounded-xl border border-slate-200 hover:border-slate-300 bg-white flex flex-wrap items-center justify-between gap-3"
+                                >
+                                  <div className="flex flex-wrap items-center gap-3">
+                                    <span
+                                      className={`inline-block min-w-[130px] text-center px-3.5 py-1.5 rounded-lg font-bold ${
+                                        ACTION_COLOR_CLASS[tr.actionColor] || ACTION_COLOR_CLASS.green
+                                      }`}
+                                    >
+                                      {tr.actionNameAr}
+                                    </span>
+                                    <ArrowLeft className="w-4 h-4 text-slate-400" />
+                                    <div>
+                                      <div className="text-[10px] text-slate-400">
+                                        ينتقل الطلب إلى:
+                                      </div>
+                                      <div className="font-bold text-slate-900">
+                                        {tr.toStageNameAr || tr.toStageCode}
+                                      </div>
+                                    </div>
+                                  </div>
 
-                    {/* Section 4: Dynamic Stage Notifications (SMS / Email / In-App) */}
-                    <StageNotificationsBuilder
-                      stageId={selectedStage.id}
-                      stageName={selectedStage.nameAr}
-                      initialNotificationsJson={selectedStage.notifications}
-                      onSaved={() => loadAll(selectedWf.id, selectedStage.id)}
-                    />
-
-                    {selectedStage.actorType === "WSO2" && (
-                      <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-4 flex items-center gap-3 text-indigo-900">
-                        <Cpu className="w-5 h-5 text-indigo-600 shrink-0" />
-                        <div>
-                          <div className="font-bold">مرحلة تكامل آلي عبر WSO2</div>
-                          <div className="text-[11px] text-indigo-700 mt-0.5">
-                            تُنفذ هذه المرحلة تلقائياً بدون تدخل موظف عبر بوابة WSO2 (
-                            <span className="font-mono">
-                              {selectedStage.wso2EndpointPath || "/api/mock-wso2/cr-verify"}
-                            </span>
-                            ).
+                                  <div className="flex items-center gap-2.5">
+                                    {tr.requiresComment && (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold">
+                                        <MessageSquareWarning className="w-3.5 h-3.5" />
+                                        يتطلب تعليقاً
+                                      </span>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteTransition(tr.id)}
+                                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                      title="حذف الإجراء"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  </div>
+                                </div>
+                              ))
+                            )}
                           </div>
                         </div>
-                      </div>
-                    )}
+                      )}
+
+                      {/* TAB 3: Authorized Employee Groups */}
+                      {stageTab === "actors" && (
+                        <div className="space-y-4">
+                          {selectedStage.actorType === "WSO2" ? (
+                            <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-4 flex items-center gap-3 text-indigo-900">
+                              <Cpu className="w-5 h-5 text-indigo-600 shrink-0" />
+                              <div>
+                                <div className="font-bold">مرحلة تكامل آلي عبر WSO2</div>
+                                <div className="text-[11px] text-indigo-700 mt-0.5">
+                                  تُنفذ هذه المرحلة تلقائياً بدون تدخل موظف عبر بوابة WSO2 (
+                                  <span className="font-mono">
+                                    {selectedStage.wso2EndpointPath || "/api/mock-wso2/cr-verify"}
+                                  </span>
+                                  ).
+                                </div>
+                              </div>
+                            </div>
+                          ) : selectedStage.actorType !== "EMPLOYEE_GROUP" ? (
+                            <div className="p-5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+                              هذه المرحلة مخصصة حالياً لـ{" "}
+                              <strong>
+                                {ACTOR_LABELS[selectedStage.actorType]?.label ||
+                                  selectedStage.actorType}
+                              </strong>{" "}
+                              ولا تتطلب مجموعات موظفين.
+                            </div>
+                          ) : (
+                            <>
+                              <p className="text-[11px] text-slate-500">
+                                اختر مجموعات الموظفين المخوّلة بمعالجة الطلب في هذه المرحلة.
+                              </p>
+                              <div className="flex flex-wrap gap-2">
+                                {selectedStage.actors.length === 0 ? (
+                                  <span className="text-slate-400">
+                                    لم يتم تحديد مجموعات موظفين بعد.
+                                  </span>
+                                ) : (
+                                  selectedStage.actors.map((a) => (
+                                    <span
+                                      key={a.id}
+                                      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F0F7F4] border border-emerald-200 text-[#146C43] font-bold"
+                                    >
+                                      <UserCheck className="w-3.5 h-3.5" />
+                                      <span>{a.group.nameAr}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveActor(a.id)}
+                                        className="text-emerald-700/60 hover:text-rose-600 cursor-pointer"
+                                      >
+                                        <X className="w-3.5 h-3.5" />
+                                      </button>
+                                    </span>
+                                  ))
+                                )}
+                              </div>
+
+                              {availableGroupsToAdd.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
+                                  <select
+                                    value={addGroupId}
+                                    onChange={(e) => setAddGroupId(e.target.value)}
+                                    className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-slate-300 bg-white"
+                                  >
+                                    <option value="">
+                                      + اختر مجموعة لإضافتها لهذه المرحلة...
+                                    </option>
+                                    {availableGroupsToAdd.map((g) => (
+                                      <option key={g.id} value={g.id}>
+                                        {g.nameAr}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    disabled={!addGroupId}
+                                    onClick={handleAddActor}
+                                    className="px-4 py-2 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white font-bold disabled:opacity-40 cursor-pointer"
+                                  >
+                                    إضافة
+                                  </button>
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
+
+                      {/* TAB 4: Stage-Bound Employee Form Designer */}
+                      {stageTab === "form" && (
+                        <StageFormBuilder
+                          stageId={selectedStage.id}
+                          stageName={selectedStage.nameAr}
+                          initialSchemaJson={selectedStage.stageFormSchema}
+                          groups={groups}
+                          onSaved={() => loadAll(selectedWf.id, selectedStage.id)}
+                        />
+                      )}
+
+                      {/* TAB 5: Stage Notifications */}
+                      {stageTab === "notifications" && (
+                        <StageNotificationsBuilder
+                          stageId={selectedStage.id}
+                          stageName={selectedStage.nameAr}
+                          initialNotificationsJson={selectedStage.notifications}
+                          onSaved={() => loadAll(selectedWf.id, selectedStage.id)}
+                        />
+                      )}
+                    </div>
                   </>
                 ) : (
-                  <div className="bg-white rounded-xl border border-slate-200 p-12 text-center text-slate-400">
-                    اختر مرحلة من القائمة على اليمين لعرض وتعديل قواعدها.
+                  <div className="p-12 text-center text-slate-400">
+                    اختر مرحلة من القائمة على اليمين أو من المخطط بالأعلى لعرض وتعديل إعداداتها.
                   </div>
                 )}
               </div>
