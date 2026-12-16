@@ -226,6 +226,9 @@ model ServiceRequest {
   paymentStatus       String?      // UNPAID | PAID
   paymentRef          String?      // Payment gateway / WSO2 verification reference
   paidAt              DateTime?
+  certificateNumber   String?      @unique // e.g. MEWA-2026-123456
+  certificateIssuedAt DateTime?
+  certificateExpiresAt DateTime?
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
   logs                RequestLog[]

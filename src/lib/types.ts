@@ -408,6 +408,9 @@ export interface ParsedRequest {
   paymentStatus?: string | null;
   paymentRef?: string | null;
   paidAt?: string | null;
+  certificateNumber?: string | null;
+  certificateIssuedAt?: string | null;
+  certificateExpiresAt?: string | null;
   createdAt: string;
   updatedAt: string;
   logs?: Array<{

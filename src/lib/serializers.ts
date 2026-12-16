@@ -93,6 +93,9 @@ export function serializeRequest(
     paymentStatus: r.paymentStatus ?? null,
     paymentRef: r.paymentRef ?? null,
     paidAt: r.paidAt ? r.paidAt.toISOString() : null,
+    certificateNumber: r.certificateNumber ?? null,
+    certificateIssuedAt: r.certificateIssuedAt ? r.certificateIssuedAt.toISOString() : null,
+    certificateExpiresAt: r.certificateExpiresAt ? r.certificateExpiresAt.toISOString() : null,
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),
     logs: r.logs?.map((l) => ({

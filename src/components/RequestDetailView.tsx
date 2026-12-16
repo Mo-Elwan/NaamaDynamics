@@ -24,6 +24,8 @@ import {
   Eye,
   CreditCard,
   ShieldCheck,
+  QrCode,
+  ExternalLink,
 } from "lucide-react";
 import type { BeneficiaryStatus, ParsedRequest, StageFormField } from "@/lib/types";
 import {
@@ -1032,6 +1034,65 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
                   تم إغلاق الطلب وإتمام كافة الإجراءات لدى الجهة المختصة.
                 </p>
               )}
+            </div>
+          )}
+
+          {/* OFFICIAL CERTIFICATE / PERMIT + QR VERIFICATION CARD (Both Admin & Beneficiary) */}
+          {reqData.certificateNumber && (
+            <div className="bg-white rounded-xl border-2 border-[#1B8354]/40 p-5 flex flex-wrap items-center justify-between gap-4 shadow-xs">
+              <div className="flex items-start gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-[#E6F4EC] text-[#1B8354] flex items-center justify-center shrink-0">
+                  <QrCode className="w-6 h-6" />
+                </div>
+                <div className="space-y-1 text-xs">
+                  <h3 className="text-sm font-extrabold text-slate-900">
+                    الشهادة / التصريح الإلكتروني الموثق
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-3 text-slate-600">
+                    <span>
+                      رقم الوثيقة:{" "}
+                      <strong className="font-mono text-[#146C43]">
+                        {reqData.certificateNumber}
+                      </strong>
+                    </span>
+                    {reqData.certificateIssuedAt && (
+                      <span>
+                        • الإصدار:{" "}
+                        <strong className="font-mono">
+                          {new Date(reqData.certificateIssuedAt).toLocaleDateString("ar-SA")}
+                        </strong>
+                      </span>
+                    )}
+                    {reqData.certificateExpiresAt && (
+                      <span>
+                        • الانتهاء:{" "}
+                        <strong className="font-mono">
+                          {new Date(reqData.certificateExpiresAt).toLocaleDateString("ar-SA")}
+                        </strong>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href={`/verify/${encodeURIComponent(reqData.certificateNumber)}`}
+                  target="_blank"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-emerald-300 bg-[#F0F7F4] hover:bg-emerald-100 text-[#146C43] text-xs font-bold transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  التحقق الفوري (QR)
+                </Link>
+                <Link
+                  href={`/requests/${reqData.id}/certificate`}
+                  target="_blank"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-xs font-bold transition"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  عرض وتحميل الشهادة (PDF)
+                </Link>
+              </div>
             </div>
           )}
 

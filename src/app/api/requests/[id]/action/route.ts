@@ -278,6 +278,21 @@ export async function POST(
         );
       }
 
+      let nextCertNumber: string | null = reqRecord.certificateNumber ?? null;
+      let nextCertIssuedAt: Date | null = reqRecord.certificateIssuedAt ?? null;
+      let nextCertExpiresAt: Date | null = reqRecord.certificateExpiresAt ?? null;
+      if (nextBeneficiaryStatus === "COMPLETED" && finalOutcomeLabel === "مقبول") {
+        const now = new Date();
+        const expires = new Date(now);
+        expires.setFullYear(expires.getFullYear() + 1);
+        nextCertNumber =
+          reqRecord.certificateNumber ||
+          `MEWA-${now.getFullYear()}-${Math.floor(100000 + Math.random() * 899999)}`;
+        nextCertIssuedAt = reqRecord.certificateIssuedAt ?? now;
+        nextCertExpiresAt = reqRecord.certificateExpiresAt ?? expires;
+        logCommentParts.push(`تم إصدار الشهادة الرسمية رقم ${nextCertNumber}`);
+      }
+
       await prisma.requestLog.create({
         data: {
           requestId: id,
@@ -304,6 +319,9 @@ export async function POST(
           paymentAmount: nextPaymentAmount,
           paymentInvoiceNo: nextPaymentInvoiceNo,
           paymentStatus: nextPaymentStatus,
+          certificateNumber: nextCertNumber,
+          certificateIssuedAt: nextCertIssuedAt,
+          certificateExpiresAt: nextCertExpiresAt,
           stageFormData: JSON.stringify(existingStageFormData),
           assignedToUser: nextAssignedToUser,
         },
