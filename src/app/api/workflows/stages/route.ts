@@ -37,6 +37,11 @@ export async function POST(request: NextRequest) {
         stageFormSchema: body.stageFormSchema
           ? JSON.stringify(body.stageFormSchema)
           : "[]",
+        notifications: body.notifications
+          ? typeof body.notifications === "string"
+            ? body.notifications
+            : JSON.stringify(body.notifications)
+          : "[]",
         beneficiaryStatus: body.beneficiaryStatus || "UNDER_REVIEW",
       },
       include: { transitions: true, actors: { include: { group: true } } },
@@ -74,6 +79,12 @@ export async function PUT(request: NextRequest) {
             ? typeof body.stageFormSchema === "string"
               ? body.stageFormSchema
               : JSON.stringify(body.stageFormSchema)
+            : undefined,
+        notifications:
+          body.notifications !== undefined
+            ? typeof body.notifications === "string"
+              ? body.notifications
+              : JSON.stringify(body.notifications)
             : undefined,
       },
     });

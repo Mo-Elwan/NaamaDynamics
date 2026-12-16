@@ -99,6 +99,7 @@ model WorkflowStage {
   wso2RequestTemplate  String?
   wso2ResponseMapping  String?
   stageFormSchema      String            @default("[]") // JSON array of StageFormField for employee task forms
+  notifications        String            @default("[]") // JSON array of StageNotificationRule
   beneficiaryStatus    String            @default("UNDER_REVIEW") // UNDER_REVIEW | RETURNED_TO_BENEFICIARY | AWAITING_PAYMENT | COMPLETED
   transitions          StageTransition[]
   actors               StageActor[]
@@ -279,4 +280,21 @@ model AuditLog {
   summary    String
   details    String   @default("[]") // JSON array of detailed Arabic change lines
   createdAt  DateTime @default(now())
+}
+
+model NotificationLog {
+  id              String   @id @default(cuid())
+  requestId       String?
+  requestNumber   String?
+  audience        String   // BENEFICIARY | EMPLOYEE
+  recipientName   String
+  recipientTarget String   // phone, email, or employee group/username
+  channel         String   // IN_APP | SMS | EMAIL
+  title           String
+  message         String
+  stageCode       String?
+  stageName       String?
+  isRead          Boolean  @default(false)
+  status          String   @default("SENT") // SENT | SIMULATED
+  createdAt       DateTime @default(now())
 }

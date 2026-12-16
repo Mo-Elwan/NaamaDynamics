@@ -287,6 +287,41 @@ export interface StageFormSubmission {
   }>;
 }
 
+export type NotificationChannel = "IN_APP" | "SMS" | "EMAIL";
+
+export type NotificationRecipientType =
+  | "BENEFICIARY"
+  | "STAGE_GROUP"
+  | "ASSIGNED_USER"
+  | "CUSTOM";
+
+export interface StageNotificationRule {
+  id: string;
+  enabled: boolean;
+  recipientType: NotificationRecipientType;
+  channels: NotificationChannel[];
+  titleTemplate: string;
+  bodyTemplate: string;
+  customTarget?: string;
+}
+
+export interface NotificationLogItem {
+  id: string;
+  requestId: string | null;
+  requestNumber: string | null;
+  audience: "BENEFICIARY" | "EMPLOYEE";
+  recipientName: string;
+  recipientTarget: string;
+  channel: NotificationChannel;
+  title: string;
+  message: string;
+  stageCode: string | null;
+  stageName: string | null;
+  isRead: boolean;
+  status: string;
+  createdAt: string;
+}
+
 export type BeneficiaryStatus =
   | "DRAFT"
   | "UNDER_REVIEW"

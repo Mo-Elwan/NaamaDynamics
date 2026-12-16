@@ -487,6 +487,17 @@ async function runEnterpriseSeed() {
           actorType: "BENEFICIARY",
           statusName: "بانتظار الدفع",
           beneficiaryStatus: "AWAITING_PAYMENT",
+          notifications: JSON.stringify([
+            {
+              id: "notif-await-pay",
+              enabled: true,
+              recipientType: "BENEFICIARY",
+              channels: ["IN_APP", "SMS", "EMAIL"],
+              titleTemplate: "فاتورة سداد جديدة للطلب #{{request.requestNumber}}",
+              bodyTemplate:
+                "عزيزي {{applicant.fullName}}، تم إصدار فاتورة سداد رقم {{payment.invoiceNo}} بمبلغ {{payment.amount}} ريال لخدمة {{service.name}}. يرجى إتمام السداد عبر بوابة نما.",
+            },
+          ]),
           isStart: false,
           isEnd: false,
           allowApplicantCancel: false,

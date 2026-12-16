@@ -7,7 +7,6 @@ import {
   Search,
   LogOut,
   RefreshCw,
-  Bell,
   Shield,
   FileText,
   Layers,
@@ -17,6 +16,7 @@ import {
 } from "lucide-react";
 import { useNafath } from "./NafathContext";
 import { BENEFICIARY_LABELS } from "@/lib/types";
+import { NotificationBell } from "./NotificationBell";
 
 export function NaamaHeader() {
   const pathname = usePathname();
@@ -92,7 +92,7 @@ export function NaamaHeader() {
           </div>
 
           <div className="flex items-center gap-3 text-slate-600">
-            <Bell className="w-4 h-4 text-slate-400 hidden sm:block" />
+            <NotificationBell audience="BENEFICIARY" />
             <button
               onClick={() => openNafathModal()}
               className="inline-flex items-center gap-1 hover:text-[#1B8354] font-medium transition cursor-pointer"

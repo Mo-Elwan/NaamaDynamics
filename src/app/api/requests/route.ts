@@ -4,6 +4,7 @@ import { serializeRequest } from "@/lib/serializers";
 import { advanceWorkflow } from "@/lib/workflow-engine";
 import { unpackFormSchema } from "@/lib/rules-engine";
 import { executeServerApiRules } from "@/lib/server-api-rules";
+import { dispatchStageNotifications } from "@/lib/notification-engine";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -256,8 +257,16 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // If using State-Machine Workflow without leading legacy WSO2 steps, return directly
+    // If using State-Machine Workflow, dispatch startStage notifications and return
     if (startStage) {
+      await dispatchStageNotifications({
+        stageId: startStage.id,
+        stageCode: startStage.code,
+        stageName: startStage.nameAr,
+        notificationsJson: startStage.notifications,
+        request: created,
+      }).catch((err) => console.error("Start stage notification error:", err));
+
       const refreshed = await prisma.serviceRequest.findUnique({
         where: { id: created.id },
         include: { logs: { orderBy: { createdAt: "asc" } } },

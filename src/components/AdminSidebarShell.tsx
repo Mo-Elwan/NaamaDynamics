@@ -21,7 +21,9 @@ import {
   Settings,
   LogOut,
   History,
+  BellRing,
 } from "lucide-react";
+import { NotificationBell } from "./NotificationBell";
 import {
   AdminLoginScreen,
   AdminSession,
@@ -236,6 +238,7 @@ export function AdminSidebarShell({ children }: { children: React.ReactNode }) {
             { href: "/admin/permissions", label: "المجموعات والصلاحيات", icon: ShieldCheck },
             { href: "/admin/lookups", label: "جداول الـ Lookups", icon: Database },
             { href: "/admin/integrations", label: "بوابة تكاملات WSO2", icon: Plug },
+            { href: "/admin/notifications", label: "سجل الإشعارات", icon: BellRing },
             { href: "/admin/audit-logs", label: "سجل التدقيق والتعديلات", icon: History },
           ].map((item) => {
             const Icon = item.icon;
@@ -268,6 +271,7 @@ export function AdminSidebarShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-4 text-xs">
+            <NotificationBell audience="EMPLOYEE" />
             <Link
               href="/"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 hover:border-[#1B8354] text-slate-700 hover:text-[#1B8354] font-semibold transition"

@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 
 import StageFormBuilder from "@/components/StageFormBuilder";
+import StageNotificationsBuilder from "@/components/StageNotificationsBuilder";
 import { isForwardWorkflowStage } from "@/lib/workflow-utils";
 
 interface GroupItem {
@@ -59,6 +60,7 @@ interface StageItem {
   isActive: boolean;
   wso2EndpointPath?: string | null;
   stageFormSchema?: string;
+  notifications?: string;
   beneficiaryStatus?: string;
   transitions: TransitionItem[];
   actors: Array<{ id: string; groupId: string; group: GroupItem }>;
@@ -1248,6 +1250,14 @@ export default function AdminWorkflowsPage() {
                         onSaved={() => loadAll(selectedWf.id, selectedStage.id)}
                       />
                     )}
+
+                    {/* Section 4: Dynamic Stage Notifications (SMS / Email / In-App) */}
+                    <StageNotificationsBuilder
+                      stageId={selectedStage.id}
+                      stageName={selectedStage.nameAr}
+                      initialNotificationsJson={selectedStage.notifications}
+                      onSaved={() => loadAll(selectedWf.id, selectedStage.id)}
+                    />
 
                     {selectedStage.actorType === "WSO2" && (
                       <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-4 flex items-center gap-3 text-indigo-900">

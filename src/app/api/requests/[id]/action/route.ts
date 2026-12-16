@@ -4,6 +4,7 @@ import { serializeRequest } from "@/lib/serializers";
 import { advanceWorkflow } from "@/lib/workflow-engine";
 import { unpackFormSchema } from "@/lib/rules-engine";
 import { executeServerApiRules } from "@/lib/server-api-rules";
+import { dispatchStageNotifications } from "@/lib/notification-engine";
 import type {
   WorkflowStepDef,
   StageFormField,
@@ -309,6 +310,16 @@ export async function POST(
         include: { logs: { orderBy: { createdAt: "asc" } } },
       });
 
+      if (targetStage) {
+        await dispatchStageNotifications({
+          stageId: targetStage.id,
+          stageCode: targetStage.code,
+          stageName: targetStage.nameAr,
+          notificationsJson: targetStage.notifications,
+          request: updated,
+        }).catch((err) => console.error("Transition notification error:", err));
+      }
+
       return NextResponse.json(serializeRequest(updated));
     }
 
@@ -368,6 +379,16 @@ export async function POST(
         },
         include: { logs: { orderBy: { createdAt: "asc" } } },
       });
+
+      if (nextStageFromPayment) {
+        await dispatchStageNotifications({
+          stageId: nextStageFromPayment.id,
+          stageCode: nextStageFromPayment.code,
+          stageName: nextStageFromPayment.nameAr,
+          notificationsJson: nextStageFromPayment.notifications,
+          request: updated,
+        }).catch((err) => console.error("Payment notification error:", err));
+      }
 
       return NextResponse.json(serializeRequest(updated));
     }
@@ -531,6 +552,16 @@ export async function POST(
         where: { id },
         include: { logs: { orderBy: { createdAt: "asc" } } },
       });
+
+      if (reviewStage && refreshed) {
+        await dispatchStageNotifications({
+          stageId: reviewStage.id,
+          stageCode: reviewStage.code,
+          stageName: reviewStage.nameAr,
+          notificationsJson: reviewStage.notifications,
+          request: refreshed,
+        }).catch((err) => console.error("Resubmit notification error:", err));
+      }
 
       return NextResponse.json(serializeRequest(refreshed!));
     }
