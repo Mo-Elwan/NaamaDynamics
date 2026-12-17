@@ -27,6 +27,7 @@ import {
   Save,
 } from "lucide-react";
 import type {
+  EligibilityCheckResponse,
   FormField,
   FormSection,
   NafathSession,
@@ -100,8 +101,47 @@ export function DynamicServiceApplyWizard({
   const [submitting, setSubmitting] = useState(false);
   const [resubmitSuccess, setResubmitSuccess] = useState(false);
   const [submittedRequest, setSubmittedRequest] = useState<ParsedRequest | null>(null);
+  const [eligibility, setEligibility] = useState<EligibilityCheckResponse | null>(null);
+  const [eligibilityLoading, setEligibilityLoading] = useState(false);
   const onLoadRanRef = useRef(false);
   const fieldApiTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  const runEligibilityCheck = async (
+    srvId: string,
+    sess: NafathSession
+  ) => {
+    setEligibilityLoading(true);
+    try {
+      const res = await fetch(`/api/services/${srvId}/eligibility`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          applicantType: sess.accountType,
+          nationalId: sess.nationalId,
+          crNumber: sess.crNumber || "",
+        }),
+      });
+      if (res.ok) {
+        setEligibility((await res.json()) as EligibilityCheckResponse);
+      }
+    } finally {
+      setEligibilityLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!service || !session || isResubmitMode) return;
+    const hasGeneral = (service.eligibilityRules?.generalRules || []).some((r) => r.enabled);
+    const hasPrereq = Boolean(
+      service.eligibilityRules?.prerequisiteService?.enabled &&
+        service.eligibilityRules.prerequisiteService.requiredServiceIds.length > 0
+    );
+    if (!hasGeneral && !hasPrereq) {
+      setEligibility({ eligible: true, applicantType: session.accountType, items: [] });
+      return;
+    }
+    runEligibilityCheck(service.id, session);
+  }, [service, session, isResubmitMode]);
 
   useEffect(() => {
     async function load() {
@@ -277,6 +317,20 @@ export function DynamicServiceApplyWizard({
     }
 
     if (activeStep.kind === "TERMS") {
+      if (eligibilityLoading) {
+        setErrorMsg("جاري التحقق الآلي من شروط الأهلية، يرجى الانتظار لحظات...");
+        return false;
+      }
+      if (eligibility && !eligibility.eligible) {
+        const failedTitles = eligibility.items
+          .filter((it) => !it.passed)
+          .map((it) => it.title)
+          .join("، ");
+        setErrorMsg(
+          `عذراً، لا تنطبق عليك شروط الأهلية لهذه الخدمة (${failedTitles}).`
+        );
+        return false;
+      }
       if (!termsAccepted) {
         setErrorMsg("يرجى الموافقة على الشروط والأحكام المذكورة أعلاه للمتابعة.");
         return false;
@@ -805,7 +859,95 @@ export function DynamicServiceApplyWizard({
                 الخدمة والحصول عليها يتطلب الالتزام بهذه الاتفاقية.
               </p>
             </div>
-            <div className="lg:col-span-8">
+            <div className="lg:col-span-8 space-y-5">
+              {/* Pre-Submission Eligibility Verification Panel */}
+              {(eligibilityLoading || (eligibility && eligibility.items.length > 0)) && (
+                <div
+                  className={`border rounded-xl p-5 space-y-3 ${
+                    eligibilityLoading
+                      ? "bg-slate-50 border-slate-200"
+                      : eligibility?.eligible
+                        ? "bg-[#F0F7F4] border-emerald-200"
+                        : "bg-rose-50 border-rose-200"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-extrabold text-sm text-slate-900">
+                      <ShieldCheck
+                        className={`w-5 h-5 ${
+                          eligibility?.eligible ? "text-[#1B8354]" : "text-rose-600"
+                        }`}
+                      />
+                      <span>
+                        فحص الأهلية والقواعد العامة{" "}
+                        {session ? `(${BENEFICIARY_LABELS[session.accountType]})` : ""}
+                      </span>
+                    </div>
+                    {session && (
+                      <button
+                        type="button"
+                        onClick={() => runEligibilityCheck(service.id, session)}
+                        disabled={eligibilityLoading}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-600 hover:text-[#1B8354] cursor-pointer"
+                      >
+                        <RefreshCw
+                          className={`w-3 h-3 ${eligibilityLoading ? "animate-spin" : ""}`}
+                        />
+                        إعادة الفحص
+                      </button>
+                    )}
+                  </div>
+
+                  {eligibilityLoading ? (
+                    <div className="flex items-center gap-2 text-xs text-slate-600 py-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#1B8354]" />
+                      <span>جاري التحقق من الشروط والربط مع الجهات ذات العلاقة عبر WSO2...</span>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {eligibility?.items.map((item) => (
+                        <div
+                          key={item.key}
+                          className={`p-3 rounded-lg border bg-white flex items-start justify-between gap-3 ${
+                            item.passed ? "border-emerald-200" : "border-rose-300"
+                          }`}
+                        >
+                          <div className="flex items-start gap-2.5">
+                            {item.passed ? (
+                              <CheckCircle2 className="w-4 h-4 text-[#1B8354] mt-0.5 shrink-0" />
+                            ) : (
+                              <AlertCircle className="w-4 h-4 text-rose-600 mt-0.5 shrink-0" />
+                            )}
+                            <div>
+                              <div className="font-bold text-xs text-slate-900">{item.title}</div>
+                              <div className="text-[11px] text-slate-500 mt-0.5">
+                                {item.conditionText}
+                              </div>
+                              <div
+                                className={`text-[11px] font-semibold mt-1 ${
+                                  item.passed ? "text-[#146C43]" : "text-rose-700"
+                                }`}
+                              >
+                                {item.details}
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                              item.passed
+                                ? "bg-emerald-50 text-[#1B8354]"
+                                : "bg-rose-50 text-rose-700"
+                            }`}
+                          >
+                            {item.passed ? "مستوفى" : "غير مستوفى"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
                 <div className="p-6 space-y-4">
                   <h3 className="font-bold text-slate-900 text-sm">الشروط العامة</h3>

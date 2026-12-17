@@ -234,6 +234,7 @@ export function AdminSidebarShell({ children }: { children: React.ReactNode }) {
 
           {[
             { href: "/admin/services", label: "الخدمات والنماذج", icon: Layers },
+            { href: "/admin/rules", label: "القواعد العامة والشروط", icon: ShieldCheck },
             { href: "/admin/workflows", label: "مسارات العمل والمراحل", icon: GitBranch },
             { href: "/admin/permissions", label: "المجموعات والصلاحيات", icon: ShieldCheck },
             { href: "/admin/lookups", label: "جداول الـ Lookups", icon: Database },

@@ -91,6 +91,7 @@ export async function POST(request: NextRequest) {
         subGroupId: body.subGroupId || null,
         workflowId: body.workflowId || null,
         issueCertificate: body.issueCertificate !== undefined ? Boolean(body.issueCertificate) : true,
+        eligibilityRules: JSON.stringify(body.eligibilityRules || { generalRules: [] }),
         status: body.status || "PUBLISHED",
         version: 1,
       },

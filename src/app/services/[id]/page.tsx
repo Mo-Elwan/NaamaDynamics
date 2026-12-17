@@ -20,8 +20,9 @@ import {
   Cpu,
   UserCheck,
 } from "lucide-react";
-import type { ParsedService } from "@/lib/types";
+import type { GeneralRuleItem, ParsedService } from "@/lib/types";
 import { BENEFICIARY_LABELS } from "@/lib/types";
+import { buildServiceConditionLines } from "@/lib/general-rules-helper";
 import { useNafath } from "@/components/NafathContext";
 
 export default function ServiceCardDetailPage() {
@@ -29,15 +30,36 @@ export default function ServiceCardDetailPage() {
   const router = useRouter();
   const { session, openNafathModal } = useNafath();
   const [service, setService] = useState<ParsedService | null>(null);
+  const [generalRules, setGeneralRules] = useState<GeneralRuleItem[]>([]);
+  const [allServices, setAllServices] = useState<Array<{ id: string; name: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<"overview" | "steps" | "terms" | "docs">("overview");
 
   useEffect(() => {
     async function load() {
       try {
-        const res = await fetch(`/api/services/${params.id}`);
-        if (res.ok) {
-          setService((await res.json()) as ParsedService);
+        const [srvRes, rulesRes, listRes] = await Promise.all([
+          fetch(`/api/services/${params.id}`),
+          fetch("/api/general-rules"),
+          fetch("/api/services"),
+        ]);
+        if (srvRes.ok) {
+          setService((await srvRes.json()) as ParsedService);
+        }
+        if (rulesRes.ok) {
+          const rules = await rulesRes.json();
+          if (Array.isArray(rules)) setGeneralRules(rules);
+        }
+        if (listRes.ok) {
+          const list = await listRes.json();
+          if (Array.isArray(list)) {
+            setAllServices(
+              list.map((s: { id: string; name: string }) => ({
+                id: s.id,
+                name: s.name,
+              }))
+            );
+          }
         }
       } finally {
         setLoading(false);
@@ -234,16 +256,50 @@ export default function ServiceCardDetailPage() {
                 </div>
               )}
 
-              {activeTab === "terms" && (
-                <ul className="space-y-3">
-                  {service.terms.map((term, idx) => (
-                    <li key={idx} className="flex items-start gap-2.5">
-                      <CheckCircle2 className="w-4 h-4 text-[#1B8354] mt-0.5 shrink-0" />
-                      <span>{term}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              {activeTab === "terms" && (() => {
+                const targetTypes = session?.accountType
+                  ? [session.accountType]
+                  : service.beneficiaryTypes;
+                return (
+                  <div className="space-y-5">
+                    {targetTypes.map((bType) => {
+                      const dynamicLines = buildServiceConditionLines(
+                        service.eligibilityRules,
+                        generalRules,
+                        bType,
+                        allServices
+                      );
+                      if (dynamicLines.length === 0) return null;
+                      return (
+                        <div
+                          key={bType}
+                          className="p-4 rounded-xl bg-[#F0F7F4]/80 border border-emerald-200 space-y-2.5"
+                        >
+                          <div className="text-xs font-extrabold text-[#146C43]">
+                            شروط الأهلية والتحقق ({BENEFICIARY_LABELS[bType]}):
+                          </div>
+                          <ul className="space-y-2">
+                            {dynamicLines.map((line, i) => (
+                              <li key={i} className="flex items-start gap-2 text-sm text-slate-800">
+                                <CheckCircle2 className="w-4 h-4 text-[#1B8354] mt-0.5 shrink-0" />
+                                <span>{line}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      );
+                    })}
+                    <ul className="space-y-3">
+                      {service.terms.map((term, idx) => (
+                        <li key={idx} className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-[#1B8354] mt-0.5 shrink-0" />
+                          <span>{term}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })()}
 
               {activeTab === "docs" && (
                 <div className="space-y-3">

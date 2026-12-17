@@ -46,6 +46,7 @@ export function serializeService(
     subGroup: s.subGroup ?? null,
     workflow: s.workflow ?? null,
     issueCertificate: s.issueCertificate ?? true,
+    eligibilityRules: safeParse(s.eligibilityRules, { generalRules: [] }),
     status: s.status === "DRAFT" ? "DRAFT" : "PUBLISHED",
     version: s.version,
     createdAt: s.createdAt.toISOString(),

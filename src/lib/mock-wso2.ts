@@ -34,6 +34,7 @@ export async function dispatchMockWso2(
 
   if (normalized.includes("cr-verify")) {
     const cr = String(payload.crNumber || "7001477913");
+    const isValid = !cr.endsWith("00");
     return {
       ok: true,
       statusCode: 200,
@@ -44,8 +45,10 @@ export async function dispatchMockWso2(
         transactionId: `WSO2-CR-${Math.floor(100000 + Math.random() * 900000)}`,
         data: {
           crNumber: cr,
-          crStatus: "سجل تجاري نشط (ACTIVE)",
-          expiryDate: "1450/04/15",
+          isValid,
+          crStatus: isValid ? "سجل تجاري نشط (ACTIVE)" : "سجل تجاري منتهي / غير نشط",
+          expiryDate: isValid ? "1450/04/15" : "1445/01/01",
+          isicCodes: ["0141", "0146", "0161", "22003", "712041"],
           activityMatch: "مطابق للنشاط المطلوب",
           entityName: payload.entityName || "منشأة مسجلة",
         },
@@ -248,6 +251,71 @@ export async function dispatchMockWso2(
           invoiceNo: payload.invoiceNo || `SDD-${new Date().getFullYear()}-100001`,
           paymentRef: `PAY-${Math.floor(10000000 + Math.random() * 89999999)}`,
           status: "تم تأكيد السداد بنجاح",
+        },
+      },
+    };
+  }
+
+  if (normalized.includes("agri-record-verify")) {
+    const idVal = String(payload.crNumber || payload.nationalId || "1016391953");
+    const isValid = !idVal.endsWith("00");
+    return {
+      ok: true,
+      statusCode: 200,
+      gateway: "WSO2 API Manager 4.3 -> MEWA Agricultural Registry",
+      latencyMs: Date.now() - start,
+      body: {
+        success: true,
+        transactionId: `WSO2-AGR-${Math.floor(100000 + Math.random() * 900000)}`,
+        data: {
+          isValid,
+          recordNumber: `AGR-1447-${idVal.slice(-5)}`,
+          expiryDate: isValid ? "1449/08/20" : "1445/02/10",
+          status: isValid ? "سجل زراعي ساري المفعول" : "لا يوجد سجل زراعي ساري",
+        },
+      },
+    };
+  }
+
+  if (normalized.includes("violations-check")) {
+    const idVal = String(payload.crNumber || payload.nationalId || "1016391953");
+    const hasViolations = idVal.endsWith("99");
+    return {
+      ok: true,
+      statusCode: 200,
+      gateway: "WSO2 API Manager 4.3 -> MEWA Violations & Fines",
+      latencyMs: Date.now() - start,
+      body: {
+        success: true,
+        transactionId: `WSO2-VIO-${Math.floor(100000 + Math.random() * 900000)}`,
+        data: {
+          hasViolations,
+          violationCount: hasViolations ? 2 : 0,
+          status: hasViolations
+            ? "توجد مخالفات قائمة غير مسددة"
+            : "لا توجد مخالفات قائمة",
+        },
+      },
+    };
+  }
+
+  if (normalized.includes("nafath-profile")) {
+    const nid = String(payload.nationalId || "1016391953");
+    const isResident = nid.startsWith("2");
+    const age = nid.endsWith("17") ? 17 : nid.endsWith("19") ? 19 : 29;
+    return {
+      ok: true,
+      statusCode: 200,
+      gateway: "WSO2 API Manager 4.3 -> NIC / Nafath Profile",
+      latencyMs: Date.now() - start,
+      body: {
+        success: true,
+        transactionId: `WSO2-NIC-${Math.floor(100000 + Math.random() * 900000)}`,
+        data: {
+          nationalId: nid,
+          age,
+          nationalityCode: isResident ? "RESIDENT" : "SA",
+          nationalityAr: isResident ? "مقيم" : "سعودي",
         },
       },
     };

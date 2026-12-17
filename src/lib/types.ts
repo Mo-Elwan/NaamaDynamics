@@ -241,11 +241,69 @@ export interface ParsedService {
   subGroup?: { id: string; code: string; nameAr: string } | null;
   workflow?: { id: string; code: string; nameAr: string } | null;
   issueCertificate?: boolean;
+  eligibilityRules?: ServiceEligibilityConfig;
   status: "DRAFT" | "PUBLISHED";
   version: number;
   createdAt: string;
   updatedAt: string;
   _count?: { requests: number };
+}
+
+export interface ServiceGeneralRuleBinding {
+  ruleCode: string;
+  enabled: boolean;
+  minAge?: number;
+  nationalityMode?: "ALL" | "SPECIFIC";
+  allowedNationalities?: string[];
+  requireCrActivity?: boolean;
+  allowedIsicCodes?: string[];
+  customConditionAr?: string;
+}
+
+export interface ServicePrerequisiteRule {
+  enabled: boolean;
+  requiredServiceIds: string[];
+  matchMode: "ANY" | "ALL";
+  customConditionAr?: string;
+}
+
+export interface ServiceEligibilityConfig {
+  generalRules: ServiceGeneralRuleBinding[];
+  prerequisiteService?: ServicePrerequisiteRule;
+}
+
+export interface GeneralRuleItem {
+  id: string;
+  code: string;
+  nameAr: string;
+  nameEn: string;
+  description: string;
+  category: string;
+  beneficiaryScope: "ALL" | "INDIVIDUAL" | "BUSINESS";
+  paramType: "NONE" | "MIN_AGE" | "NATIONALITIES" | "ISIC_CODES";
+  defaultParams: Record<string, unknown>;
+  individualConditionAr: string;
+  businessConditionAr: string;
+  individualWso2Endpoint?: string | null;
+  businessWso2Endpoint?: string | null;
+  isBuiltIn: boolean;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export interface EligibilityCheckItemResult {
+  key: string;
+  title: string;
+  conditionText: string;
+  passed: boolean;
+  details: string;
+  source: string;
+}
+
+export interface EligibilityCheckResponse {
+  eligible: boolean;
+  applicantType: BeneficiaryType;
+  items: EligibilityCheckItemResult[];
 }
 
 export type StageFieldType =

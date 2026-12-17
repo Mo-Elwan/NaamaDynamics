@@ -32,6 +32,7 @@ import type {
   FormSection,
   FormStep,
   ParsedService,
+  ServiceEligibilityConfig,
   WorkflowStepDef,
 } from "@/lib/types";
 import { BENEFICIARY_LABELS } from "@/lib/types";
@@ -39,6 +40,7 @@ import { TEXT_VALIDATION_PRESETS } from "@/lib/validation-presets";
 import { isForwardWorkflowStage } from "@/lib/workflow-utils";
 import { CopyFormModal } from "./CopyFormModal";
 import { AdvancedRulesEditor } from "./AdvancedRulesEditor";
+import { ServiceEligibilityEditor } from "./ServiceEligibilityEditor";
 import { readAdminSession } from "./AdminAuthGate";
 
 interface ConnectorOption {
@@ -188,6 +190,9 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
   // Dynamic Form Schema & Advanced Business Rules State
   const [formSchema, setFormSchema] = useState<FormStep[]>(DEFAULT_FORM_SCHEMA);
   const [businessRules, setBusinessRules] = useState<BusinessRule[]>([]);
+  const [eligibilityRules, setEligibilityRules] = useState<ServiceEligibilityConfig>({
+    generalRules: [],
+  });
 
   // Dynamic Sequential Workflow State
   const [workflowSteps, setWorkflowSteps] = useState<WorkflowStepDef[]>(DEFAULT_WORKFLOW);
@@ -248,6 +253,7 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
           setRequiredDocs(s.requiredDocs);
           setFormSchema(s.formSchema.length > 0 ? s.formSchema : DEFAULT_FORM_SCHEMA);
           setBusinessRules(Array.isArray(s.businessRules) ? s.businessRules : []);
+          setEligibilityRules(s.eligibilityRules || { generalRules: [] });
           setWorkflowSteps(s.workflowSteps.length > 0 ? s.workflowSteps : DEFAULT_WORKFLOW);
         })
         .finally(() => setLoading(false));
@@ -524,6 +530,7 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
         requiredDocs: requiredDocs.filter((d) => d.trim()),
         formSchema,
         businessRules,
+        eligibilityRules,
         workflowSteps,
         systemId: systemId || null,
         subGroupId: subGroupId || null,
@@ -1712,9 +1719,16 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
           </div>
         )}
 
-        {/* TAB 3: ADVANCED BUSINESS RULES EDITOR */}
+        {/* TAB 3: GENERAL ELIGIBILITY RULES & ADVANCED BUSINESS RULES EDITOR */}
         {activeTab === "rules" && (
           <div className="space-y-6">
+            <ServiceEligibilityEditor
+              currentServiceId={activeServiceId}
+              beneficiaryTypes={beneficiaryTypes}
+              value={eligibilityRules}
+              onChange={setEligibilityRules}
+            />
+
             <AdvancedRulesEditor
               formSchema={formSchema}
               rules={businessRules}

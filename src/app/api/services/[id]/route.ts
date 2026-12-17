@@ -77,6 +77,10 @@ export async function PUT(
           body.issueCertificate !== undefined
             ? Boolean(body.issueCertificate)
             : existing.issueCertificate,
+        eligibilityRules:
+          body.eligibilityRules !== undefined
+            ? JSON.stringify(body.eligibilityRules)
+            : existing.eligibilityRules,
         status: body.status ?? existing.status,
         version: existing.version + 1,
       },
