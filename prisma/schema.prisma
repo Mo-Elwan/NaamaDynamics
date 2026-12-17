@@ -311,7 +311,9 @@ model GeneralRule {
   nameEn                 String   @default("")
   description            String   @default("")
   category               String   @default("ELIGIBILITY") // ELIGIBILITY | COMPLIANCE | IDENTITY | COMMERCIAL
-  beneficiaryScope       String   @default("ALL") // ALL | INDIVIDUAL | BUSINESS
+  beneficiaryScope       String   @default("ALL") // Legacy summary: ALL | INDIVIDUAL | BUSINESS | CUSTOM
+  allowedBeneficiaries   String   @default("[\"INDIVIDUAL\",\"BUSINESS\",\"GOVERNMENT\",\"VISITOR\",\"VOLUNTARY\"]")
+  typeConfigs            String   @default("{}") // JSON map: { [BeneficiaryType]: { conditionAr, wso2Endpoint } }
   paramType              String   @default("NONE") // NONE | MIN_AGE | NATIONALITIES | ISIC_CODES
   defaultParams          String   @default("{}")
   individualConditionAr  String   @default("")

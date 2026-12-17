@@ -42,18 +42,36 @@ export async function POST(
       orderBy: { sortOrder: "asc" },
     });
 
-    const allRules: GeneralRuleItem[] = dbRules.map((r) => ({
-      ...r,
-      beneficiaryScope: r.beneficiaryScope as GeneralRuleItem["beneficiaryScope"],
-      paramType: r.paramType as GeneralRuleItem["paramType"],
-      defaultParams: (() => {
+    const allRules: GeneralRuleItem[] = dbRules.map((r) => {
+      const allowedBeneficiaries = (() => {
         try {
-          return JSON.parse(r.defaultParams || "{}");
+          const arr = JSON.parse(r.allowedBeneficiaries || "[]");
+          return Array.isArray(arr) ? arr : [];
+        } catch {
+          return [];
+        }
+      })();
+      const typeConfigs = (() => {
+        try {
+          return JSON.parse(r.typeConfigs || "{}");
         } catch {
           return {};
         }
-      })(),
-    }));
+      })();
+      return {
+        ...r,
+        allowedBeneficiaries,
+        typeConfigs,
+        paramType: r.paramType as GeneralRuleItem["paramType"],
+        defaultParams: (() => {
+          try {
+            return JSON.parse(r.defaultParams || "{}");
+          } catch {
+            return {};
+          }
+        })(),
+      };
+    });
 
     const config = service.eligibilityRules || { generalRules: [] };
     const items: EligibilityCheckItemResult[] = [];
@@ -63,7 +81,7 @@ export async function POST(
       if (!binding.enabled) continue;
       const rule = allRules.find((r) => r.code === binding.ruleCode);
       if (!rule) continue;
-      if (!ruleAppliesToBeneficiary(rule.beneficiaryScope, applicantType)) continue;
+      if (!ruleAppliesToBeneficiary(rule, applicantType)) continue;
 
       if (rule.code === "CR_ACTIVITY" && binding.requireCrActivity === false) {
         continue;
@@ -71,9 +89,10 @@ export async function POST(
 
       const conditionText = formatRuleConditionText(rule, binding, applicantType);
       const endpoint =
-        applicantType === "BUSINESS"
+        rule.typeConfigs?.[applicantType]?.wso2Endpoint ||
+        (applicantType === "BUSINESS"
           ? rule.businessWso2Endpoint || rule.individualWso2Endpoint
-          : rule.individualWso2Endpoint || rule.businessWso2Endpoint;
+          : rule.individualWso2Endpoint || rule.businessWso2Endpoint);
 
       if (!endpoint) {
         items.push({

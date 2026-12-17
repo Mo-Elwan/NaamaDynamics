@@ -14,7 +14,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import type { BeneficiaryType, ParsedService } from "@/lib/types";
-import { BENEFICIARY_LABELS } from "@/lib/types";
+import { ALL_BENEFICIARY_TYPES, BENEFICIARY_LABELS } from "@/lib/types";
 
 export default function ServiceCatalogPage() {
   const [services, setServices] = useState<ParsedService[]>([]);
@@ -85,7 +85,7 @@ export default function ServiceCatalogPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {(["ALL", "INDIVIDUAL", "BUSINESS", "GOVERNMENT"] as const).map((type) => {
+              {(["ALL", ...ALL_BENEFICIARY_TYPES] as const).map((type) => {
                 const active = beneficiary === type;
                 return (
                   <button

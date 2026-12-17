@@ -1,9 +1,19 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { ShieldCheck, Building2, User, Landmark, X, CheckCircle2, Smartphone } from "lucide-react";
+import {
+  ShieldCheck,
+  Building2,
+  User,
+  Landmark,
+  Plane,
+  HeartHandshake,
+  X,
+  CheckCircle2,
+  Smartphone,
+} from "lucide-react";
 import type { BeneficiaryType, NafathSession } from "@/lib/types";
-import { BENEFICIARY_LABELS } from "@/lib/types";
+import { ALL_BENEFICIARY_TYPES, BENEFICIARY_LABELS } from "@/lib/types";
 
 interface NafathContextValue {
   session: NafathSession | null;
@@ -46,16 +56,30 @@ const PRESET_PROFILES: Record<BeneficiaryType, Omit<NafathSession, "authenticate
     crNumber: "GOV-01-4402",
     address: "الرياض، طريق الملك فهد، المبنى الرئيسي",
   },
+  VISITOR: {
+    nationalId: "2455889901",
+    fullName: "أحمد محمد سالم",
+    accountType: "VISITOR",
+    email: "a.salem@visitor.sa",
+    phone: "0508877665",
+    address: "جدة، حي الحمراء",
+  },
+  VOLUNTARY: {
+    nationalId: "1088776655",
+    fullName: "خالد فهد العتيبي",
+    accountType: "VOLUNTARY",
+    email: "info@green-naama.org.sa",
+    phone: "0551122334",
+    orgName: "جمعية الغطاء النباتي التطوعية",
+    crNumber: "VOL-5042",
+    address: "الرياض، حي العليا",
+  },
 };
 
 export function NafathProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<NafathSession | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
-  const [allowedTypes, setAllowedTypes] = useState<BeneficiaryType[]>([
-    "INDIVIDUAL",
-    "BUSINESS",
-    "GOVERNMENT",
-  ]);
+  const [allowedTypes, setAllowedTypes] = useState<BeneficiaryType[]>(ALL_BENEFICIARY_TYPES);
   const [selectedType, setSelectedType] = useState<BeneficiaryType>("BUSINESS");
   const [nationalIdInput, setNationalIdInput] = useState("1006884108");
   const [step, setStep] = useState<"INPUT" | "VERIFY">("INPUT");
@@ -95,7 +119,7 @@ export function NafathProvider({ children }: { children: React.ReactNode }) {
     const types =
       options?.allowedTypes && options.allowedTypes.length > 0
         ? options.allowedTypes
-        : (["INDIVIDUAL", "BUSINESS", "GOVERNMENT"] as BeneficiaryType[]);
+        : ALL_BENEFICIARY_TYPES;
     setAllowedTypes(types);
     const defaultType = types.includes("BUSINESS") ? "BUSINESS" : types[0];
     setSelectedType(defaultType);
@@ -159,11 +183,20 @@ export function NafathProvider({ children }: { children: React.ReactNode }) {
                     <label className="block text-sm font-semibold text-slate-700 mb-2">
                       اختر صفة المستفيد للدخول بها:
                     </label>
-                    <div className="grid grid-cols-3 gap-2.5">
-                      {(["INDIVIDUAL", "BUSINESS", "GOVERNMENT"] as BeneficiaryType[]).map((t) => {
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {ALL_BENEFICIARY_TYPES.map((t) => {
                         const allowed = allowedTypes.includes(t);
                         const active = selectedType === t;
-                        const Icon = t === "INDIVIDUAL" ? User : t === "BUSINESS" ? Building2 : Landmark;
+                        const Icon =
+                          t === "INDIVIDUAL"
+                            ? User
+                            : t === "BUSINESS"
+                              ? Building2
+                              : t === "GOVERNMENT"
+                                ? Landmark
+                                : t === "VISITOR"
+                                  ? Plane
+                                  : HeartHandshake;
                         return (
                           <button
                             key={t}

@@ -28,12 +28,15 @@ export function nationalityCodesToLabel(codes?: string[]): string {
 }
 
 export function ruleAppliesToBeneficiary(
-  scope: string,
+  rule: Pick<GeneralRuleItem, "beneficiaryScope" | "allowedBeneficiaries">,
   beneficiaryType: BeneficiaryType
 ): boolean {
-  if (scope === "ALL") return true;
-  if (scope === "INDIVIDUAL") return beneficiaryType === "INDIVIDUAL";
-  if (scope === "BUSINESS") return beneficiaryType === "BUSINESS";
+  if (Array.isArray(rule.allowedBeneficiaries) && rule.allowedBeneficiaries.length > 0) {
+    return rule.allowedBeneficiaries.includes(beneficiaryType);
+  }
+  if (rule.beneficiaryScope === "ALL") return true;
+  if (rule.beneficiaryScope === "INDIVIDUAL") return beneficiaryType === "INDIVIDUAL";
+  if (rule.beneficiaryScope === "BUSINESS") return beneficiaryType === "BUSINESS";
   return true;
 }
 
@@ -46,10 +49,12 @@ export function formatRuleConditionText(
     return binding.customConditionAr.trim();
   }
 
-  const template =
+  const perTypeTemplate = rule.typeConfigs?.[beneficiaryType]?.conditionAr;
+  const legacyTemplate =
     beneficiaryType === "BUSINESS"
       ? rule.businessConditionAr || rule.individualConditionAr
       : rule.individualConditionAr || rule.businessConditionAr;
+  const template = perTypeTemplate || legacyTemplate;
 
   if (!template) return rule.nameAr;
 
@@ -94,7 +99,7 @@ export function buildServiceConditionLines(
     if (!binding.enabled) continue;
     const rule = allRules.find((r) => r.code === binding.ruleCode && r.isActive);
     if (!rule) continue;
-    if (!ruleAppliesToBeneficiary(rule.beneficiaryScope, beneficiaryType)) continue;
+    if (!ruleAppliesToBeneficiary(rule, beneficiaryType)) continue;
     if (
       rule.code === "CR_ACTIVITY" &&
       binding.requireCrActivity === false

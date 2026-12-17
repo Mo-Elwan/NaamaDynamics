@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { ALL_BENEFICIARY_TYPES } from "./types";
 
 export const BUILTIN_GENERAL_RULES = [
   {
@@ -9,6 +10,29 @@ export const BUILTIN_GENERAL_RULES = [
       "التحقق من وجود سجل زراعي ساري المفعول للمستفيد عبر منظومة السجل الزراعي (ورد في 528 خدمة).",
     category: "ELIGIBILITY",
     beneficiaryScope: "ALL",
+    allowedBeneficiaries: JSON.stringify(ALL_BENEFICIARY_TYPES),
+    typeConfigs: JSON.stringify({
+      INDIVIDUAL: {
+        conditionAr: "وجود سجل زراعي ساري المفعول مسجل باسم المستفيد.",
+        wso2Endpoint: "/api/mock-wso2/agri-record-verify",
+      },
+      BUSINESS: {
+        conditionAr: "وجود سجل زراعي ساري المفعول مسجل باسم المنشأة.",
+        wso2Endpoint: "/api/mock-wso2/agri-record-verify",
+      },
+      GOVERNMENT: {
+        conditionAr: "توفر سجل زراعي أو تفويض قطاعي ساري للجهة الحكومية.",
+        wso2Endpoint: "/api/mock-wso2/agri-record-verify",
+      },
+      VISITOR: {
+        conditionAr: "وجود سجل زراعي ساري المفعول مرتبط برقم الزائر.",
+        wso2Endpoint: "/api/mock-wso2/agri-record-verify",
+      },
+      VOLUNTARY: {
+        conditionAr: "وجود سجل زراعي أو ترخيص نشاط زراعي ساري للجمعية التطوعية.",
+        wso2Endpoint: "/api/mock-wso2/agri-record-verify",
+      },
+    }),
     paramType: "NONE",
     defaultParams: "{}",
     individualConditionAr: "وجود سجل زراعي ساري المفعول مسجل باسم المستفيد.",
@@ -24,9 +48,32 @@ export const BUILTIN_GENERAL_RULES = [
     nameAr: "التحقق من عدم وجود مخالفات قائمة",
     nameEn: "No Active Violations",
     description:
-      "التأكد من خلو سجل المستفيد أو المنشأة من أي مخالفات أو غرامات غير مسددة (ورد في 439 خدمة).",
+      "التأكد من خلو سجل المستفيد أو الجهة من أي مخالفات أو غرامات غير مسددة (ورد في 439 خدمة).",
     category: "COMPLIANCE",
     beneficiaryScope: "ALL",
+    allowedBeneficiaries: JSON.stringify(ALL_BENEFICIARY_TYPES),
+    typeConfigs: JSON.stringify({
+      INDIVIDUAL: {
+        conditionAr: "عدم وجود مخالفات أو غرامات قائمة بحق المستفيد.",
+        wso2Endpoint: "/api/mock-wso2/violations-check",
+      },
+      BUSINESS: {
+        conditionAr: "عدم وجود مخالفات قائمة بحق المنشأة أو المشروع.",
+        wso2Endpoint: "/api/mock-wso2/violations-check",
+      },
+      GOVERNMENT: {
+        conditionAr: "عدم وجود ملاحظات أو مخالفات قائمة على المشروع الحكومي.",
+        wso2Endpoint: "/api/mock-wso2/violations-check",
+      },
+      VISITOR: {
+        conditionAr: "عدم وجود مخالفات قائمة بحق الزائر.",
+        wso2Endpoint: "/api/mock-wso2/violations-check",
+      },
+      VOLUNTARY: {
+        conditionAr: "عدم وجود مخالفات قائمة بحق الجمعية التطوعية.",
+        wso2Endpoint: "/api/mock-wso2/violations-check",
+      },
+    }),
     paramType: "NONE",
     defaultParams: "{}",
     individualConditionAr: "عدم وجود مخالفات أو غرامات قائمة بحق المستفيد.",
@@ -42,9 +89,16 @@ export const BUILTIN_GENERAL_RULES = [
     nameAr: "التحقق من السجل التجاري الساري",
     nameEn: "Valid Commercial Registration",
     description:
-      "التحقق من سريان السجل التجاري للمنشأة عبر تكامل وزارة التجارة (خاص بالشركات وقطاع الأعمال).",
+      "التحقق من سريان السجل التجاري للمنشأة عبر تكامل وزارة التجارة (خاص بقطاع الأعمال).",
     category: "COMMERCIAL",
     beneficiaryScope: "BUSINESS",
+    allowedBeneficiaries: JSON.stringify(["BUSINESS"]),
+    typeConfigs: JSON.stringify({
+      BUSINESS: {
+        conditionAr: "وجود سجل تجاري ساري المفعول للمنشأة.",
+        wso2Endpoint: "/api/mock-wso2/cr-verify",
+      },
+    }),
     paramType: "NONE",
     defaultParams: "{}",
     individualConditionAr: "",
@@ -63,6 +117,14 @@ export const BUILTIN_GENERAL_RULES = [
       "التحقق من أن أنشطة السجل التجاري للشركة تتضمن أحد رموز الأنشطة (ISIC Code) المحددة للخدمة.",
     category: "COMMERCIAL",
     beneficiaryScope: "BUSINESS",
+    allowedBeneficiaries: JSON.stringify(["BUSINESS"]),
+    typeConfigs: JSON.stringify({
+      BUSINESS: {
+        conditionAr:
+          "أن يتضمن السجل التجاري للشركة النشاط التجاري المعتمد للخدمة (ISIC: {{isicCodes}}).",
+        wso2Endpoint: "/api/mock-wso2/cr-verify",
+      },
+    }),
     paramType: "ISIC_CODES",
     defaultParams: JSON.stringify({ requireCrActivity: false, allowedIsicCodes: [] }),
     individualConditionAr: "",
@@ -79,9 +141,20 @@ export const BUILTIN_GENERAL_RULES = [
     nameAr: "التحقق من عمر المستفيد",
     nameEn: "Minimum Applicant Age",
     description:
-      "التحقق من بلوغ المستفيد الفرد الحد الأدنى للعمر المحدد لكل خدمة عبر نفاذ/أبشر.",
+      "التحقق من بلوغ المستفيد الحد الأدنى للعمر المحدد لكل خدمة عبر نفاذ/أبشر.",
     category: "IDENTITY",
     beneficiaryScope: "INDIVIDUAL",
+    allowedBeneficiaries: JSON.stringify(["INDIVIDUAL", "VISITOR"]),
+    typeConfigs: JSON.stringify({
+      INDIVIDUAL: {
+        conditionAr: "ألا يقل عمر المتقدم عن {{minAge}} سنة.",
+        wso2Endpoint: "/api/mock-wso2/nafath-profile",
+      },
+      VISITOR: {
+        conditionAr: "ألا يقل عمر الزائر عن {{minAge}} سنة.",
+        wso2Endpoint: "/api/mock-wso2/nafath-profile",
+      },
+    }),
     paramType: "MIN_AGE",
     defaultParams: JSON.stringify({ minAge: 18 }),
     individualConditionAr: "ألا يقل عمر المتقدم عن {{minAge}} سنة.",
@@ -100,6 +173,17 @@ export const BUILTIN_GENERAL_RULES = [
       "التحقق من توافق جنسية المستفيد مع الجنسيات المسموح لها بالتقديم على الخدمة (أو مفتوح للجميع).",
     category: "IDENTITY",
     beneficiaryScope: "INDIVIDUAL",
+    allowedBeneficiaries: JSON.stringify(["INDIVIDUAL", "VISITOR"]),
+    typeConfigs: JSON.stringify({
+      INDIVIDUAL: {
+        conditionAr: "متاح للتقديم للجنسية: {{nationalities}}.",
+        wso2Endpoint: "/api/mock-wso2/nafath-profile",
+      },
+      VISITOR: {
+        conditionAr: "متاح للزوار من الجنسية: {{nationalities}}.",
+        wso2Endpoint: "/api/mock-wso2/nafath-profile",
+      },
+    }),
     paramType: "NATIONALITIES",
     defaultParams: JSON.stringify({
       nationalityMode: "ALL",

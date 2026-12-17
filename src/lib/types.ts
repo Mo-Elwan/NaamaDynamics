@@ -1,9 +1,24 @@
-export type BeneficiaryType = "INDIVIDUAL" | "BUSINESS" | "GOVERNMENT";
+export type BeneficiaryType =
+  | "INDIVIDUAL"
+  | "BUSINESS"
+  | "GOVERNMENT"
+  | "VISITOR"
+  | "VOLUNTARY";
+
+export const ALL_BENEFICIARY_TYPES: BeneficiaryType[] = [
+  "INDIVIDUAL",
+  "BUSINESS",
+  "GOVERNMENT",
+  "VISITOR",
+  "VOLUNTARY",
+];
 
 export const BENEFICIARY_LABELS: Record<BeneficiaryType, string> = {
   INDIVIDUAL: "أفراد",
   BUSINESS: "قطاع أعمال",
   GOVERNMENT: "جهات حكومية",
+  VISITOR: "زوار المملكة",
+  VOLUNTARY: "الجمعيات التطوعية",
 };
 
 export type FieldType =
@@ -272,6 +287,11 @@ export interface ServiceEligibilityConfig {
   prerequisiteService?: ServicePrerequisiteRule;
 }
 
+export interface GeneralRuleTypeConfig {
+  conditionAr: string;
+  wso2Endpoint?: string | null;
+}
+
 export interface GeneralRuleItem {
   id: string;
   code: string;
@@ -279,7 +299,9 @@ export interface GeneralRuleItem {
   nameEn: string;
   description: string;
   category: string;
-  beneficiaryScope: "ALL" | "INDIVIDUAL" | "BUSINESS";
+  beneficiaryScope: string;
+  allowedBeneficiaries: BeneficiaryType[];
+  typeConfigs: Partial<Record<BeneficiaryType, GeneralRuleTypeConfig>>;
   paramType: "NONE" | "MIN_AGE" | "NATIONALITIES" | "ISIC_CODES";
   defaultParams: Record<string, unknown>;
   individualConditionAr: string;

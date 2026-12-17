@@ -4,6 +4,7 @@ import { serializeService } from "@/lib/serializers";
 import { ensureEnterpriseSeeded } from "@/lib/bootstrap-seed";
 import { packFormSchema } from "@/lib/rules-engine";
 import { recordAuditLog } from "@/lib/audit-logger";
+import type { BeneficiaryType } from "@/lib/types";
 
 export async function GET(request: NextRequest) {
   await ensureEnterpriseSeeded();
@@ -33,7 +34,7 @@ export async function GET(request: NextRequest) {
 
   if (beneficiary && beneficiary !== "ALL") {
     parsed = parsed.filter((s) =>
-      s.beneficiaryTypes.includes(beneficiary as "INDIVIDUAL" | "BUSINESS" | "GOVERNMENT")
+      s.beneficiaryTypes.includes(beneficiary as BeneficiaryType)
     );
   }
 

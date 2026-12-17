@@ -207,6 +207,8 @@ export default function AdminInboxPage() {
               <option value="INDIVIDUAL">أفراد</option>
               <option value="BUSINESS">قطاع أعمال</option>
               <option value="GOVERNMENT">جهات حكومية</option>
+              <option value="VISITOR">زوار المملكة</option>
+              <option value="VOLUNTARY">الجمعيات التطوعية</option>
             </select>
           </div>
 

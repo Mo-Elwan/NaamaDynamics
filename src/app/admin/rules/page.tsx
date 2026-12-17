@@ -6,7 +6,9 @@ import {
   Plus,
   Building2,
   User,
-  Users,
+  Landmark,
+  Plane,
+  HeartHandshake,
   Plug,
   Pencil,
   Trash2,
@@ -15,26 +17,58 @@ import {
   Lock,
   SlidersHorizontal,
 } from "lucide-react";
-import type { GeneralRuleItem } from "@/lib/types";
+import {
+  ALL_BENEFICIARY_TYPES,
+  BENEFICIARY_LABELS,
+  type BeneficiaryType,
+  type GeneralRuleItem,
+  type GeneralRuleTypeConfig,
+} from "@/lib/types";
 
-const SCOPE_META: Record<
-  string,
-  { label: string; cls: string; icon: React.ComponentType<{ className?: string }> }
+const TYPE_STYLE: Record<
+  BeneficiaryType,
+  {
+    badgeCls: string;
+    boxCls: string;
+    titleCls: string;
+    inputCls: string;
+    Icon: React.ComponentType<{ className?: string }>;
+  }
 > = {
-  ALL: {
-    label: "أفراد وشركات",
-    cls: "bg-emerald-50 text-[#146C43] border-emerald-200",
-    icon: Users,
-  },
   INDIVIDUAL: {
-    label: "للأفراد فقط",
-    cls: "bg-sky-50 text-sky-800 border-sky-200",
-    icon: User,
+    badgeCls: "bg-sky-50 text-sky-800 border-sky-200",
+    boxCls: "bg-sky-50/70 border-sky-200",
+    titleCls: "text-sky-900",
+    inputCls: "border-sky-200",
+    Icon: User,
   },
   BUSINESS: {
-    label: "للشركات فقط",
-    cls: "bg-indigo-50 text-indigo-800 border-indigo-200",
-    icon: Building2,
+    badgeCls: "bg-indigo-50 text-indigo-800 border-indigo-200",
+    boxCls: "bg-indigo-50/70 border-indigo-200",
+    titleCls: "text-indigo-900",
+    inputCls: "border-indigo-200",
+    Icon: Building2,
+  },
+  GOVERNMENT: {
+    badgeCls: "bg-emerald-50 text-[#146C43] border-emerald-200",
+    boxCls: "bg-emerald-50/70 border-emerald-200",
+    titleCls: "text-[#146C43]",
+    inputCls: "border-emerald-200",
+    Icon: Landmark,
+  },
+  VISITOR: {
+    badgeCls: "bg-amber-50 text-amber-800 border-amber-200",
+    boxCls: "bg-amber-50/70 border-amber-200",
+    titleCls: "text-amber-900",
+    inputCls: "border-amber-200",
+    Icon: Plane,
+  },
+  VOLUNTARY: {
+    badgeCls: "bg-teal-50 text-teal-800 border-teal-200",
+    boxCls: "bg-teal-50/70 border-teal-200",
+    titleCls: "text-teal-900",
+    inputCls: "border-teal-200",
+    Icon: HeartHandshake,
   },
 };
 
@@ -48,20 +82,24 @@ const PARAM_META: Record<string, string> = {
 export default function AdminGeneralRulesPage() {
   const [rules, setRules] = useState<GeneralRuleItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [scopeFilter, setScopeFilter] = useState<"ALL_ITEMS" | "ALL" | "INDIVIDUAL" | "BUSINESS">("ALL_ITEMS");
+  const [typeFilter, setTypeFilter] = useState<"ALL_ITEMS" | BeneficiaryType>("ALL_ITEMS");
   const [showNew, setShowNew] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<{
+    nameAr: string;
+    code: string;
+    description: string;
+    allowedBeneficiaries: BeneficiaryType[];
+    typeConfigs: Partial<Record<BeneficiaryType, GeneralRuleTypeConfig>>;
+    paramType: "NONE" | "MIN_AGE" | "NATIONALITIES" | "ISIC_CODES";
+  }>({
     nameAr: "",
     code: "",
     description: "",
-    beneficiaryScope: "ALL" as "ALL" | "INDIVIDUAL" | "BUSINESS",
-    paramType: "NONE" as "NONE" | "MIN_AGE" | "NATIONALITIES" | "ISIC_CODES",
-    individualConditionAr: "",
-    businessConditionAr: "",
-    individualWso2Endpoint: "",
-    businessWso2Endpoint: "",
+    allowedBeneficiaries: [...ALL_BENEFICIARY_TYPES],
+    typeConfigs: {},
+    paramType: "NONE",
   });
 
   const loadRules = useCallback(async () => {
@@ -85,13 +123,40 @@ export default function AdminGeneralRulesPage() {
       nameAr: "",
       code: "",
       description: "",
-      beneficiaryScope: "ALL",
+      allowedBeneficiaries: [...ALL_BENEFICIARY_TYPES],
+      typeConfigs: {},
       paramType: "NONE",
-      individualConditionAr: "",
-      businessConditionAr: "",
-      individualWso2Endpoint: "",
-      businessWso2Endpoint: "",
     });
+  };
+
+  const toggleAllowedType = (t: BeneficiaryType) => {
+    setForm((prev) => {
+      const exists = prev.allowedBeneficiaries.includes(t);
+      const next = exists
+        ? prev.allowedBeneficiaries.filter((x) => x !== t)
+        : [...prev.allowedBeneficiaries, t];
+      return {
+        ...prev,
+        allowedBeneficiaries: next.length > 0 ? next : [t],
+      };
+    });
+  };
+
+  const updateTypeConfig = (
+    t: BeneficiaryType,
+    patch: Partial<GeneralRuleTypeConfig>
+  ) => {
+    setForm((prev) => ({
+      ...prev,
+      typeConfigs: {
+        ...prev.typeConfigs,
+        [t]: {
+          conditionAr: prev.typeConfigs[t]?.conditionAr || "",
+          wso2Endpoint: prev.typeConfigs[t]?.wso2Endpoint || "",
+          ...patch,
+        },
+      },
+    }));
   };
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -116,12 +181,12 @@ export default function AdminGeneralRulesPage() {
       nameAr: r.nameAr,
       code: r.code,
       description: r.description || "",
-      beneficiaryScope: r.beneficiaryScope,
+      allowedBeneficiaries:
+        r.allowedBeneficiaries?.length > 0
+          ? r.allowedBeneficiaries
+          : [...ALL_BENEFICIARY_TYPES],
+      typeConfigs: r.typeConfigs || {},
       paramType: r.paramType,
-      individualConditionAr: r.individualConditionAr || "",
-      businessConditionAr: r.businessConditionAr || "",
-      individualWso2Endpoint: r.individualWso2Endpoint || "",
-      businessWso2Endpoint: r.businessWso2Endpoint || "",
     });
   };
 
@@ -135,12 +200,9 @@ export default function AdminGeneralRulesPage() {
         id: editingId,
         nameAr: form.nameAr,
         description: form.description,
-        beneficiaryScope: form.beneficiaryScope,
+        allowedBeneficiaries: form.allowedBeneficiaries,
+        typeConfigs: form.typeConfigs,
         paramType: form.paramType,
-        individualConditionAr: form.individualConditionAr,
-        businessConditionAr: form.businessConditionAr,
-        individualWso2Endpoint: form.individualWso2Endpoint || null,
-        businessWso2Endpoint: form.businessWso2Endpoint || null,
       }),
     });
     if (res.ok) {
@@ -171,7 +233,9 @@ export default function AdminGeneralRulesPage() {
   };
 
   const filtered = rules.filter((r) =>
-    scopeFilter === "ALL_ITEMS" ? true : r.beneficiaryScope === scopeFilter
+    typeFilter === "ALL_ITEMS"
+      ? true
+      : (r.allowedBeneficiaries || []).includes(typeFilter)
   );
 
   return (
@@ -187,7 +251,7 @@ export default function AdminGeneralRulesPage() {
               القواعد العامة والشروط المسبقة
             </h1>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              تعريف القواعد المشتركة بين الخدمات مرة واحدة مع فصل شروط وتكاملات الأفراد عن الشركات وقطاع الأعمال.
+              إدارة القواعد المشتركة وتخصيص شروط وتكاملات كل فئة مستفيد بشكل ديناميكي (أفراد، قطاع أعمال، جهات حكومية، زوار المملكة، الجمعيات التطوعية).
             </p>
           </div>
         </div>
@@ -206,39 +270,39 @@ export default function AdminGeneralRulesPage() {
         </button>
       </div>
 
-      {/* Filter Pills */}
+      {/* Dynamic Filter Pills across all 5 Beneficiary Types */}
       <div className="flex flex-wrap items-center gap-2">
-        {[
-          { key: "ALL_ITEMS", label: `الكل (${rules.length})` },
-          {
-            key: "ALL",
-            label: `مشتركة: أفراد وشركات (${rules.filter((r) => r.beneficiaryScope === "ALL").length})`,
-          },
-          {
-            key: "INDIVIDUAL",
-            label: `للأفراد فقط (${rules.filter((r) => r.beneficiaryScope === "INDIVIDUAL").length})`,
-          },
-          {
-            key: "BUSINESS",
-            label: `للشركات فقط (${rules.filter((r) => r.beneficiaryScope === "BUSINESS").length})`,
-          },
-        ].map((f) => (
-          <button
-            key={f.key}
-            type="button"
-            onClick={() => setScopeFilter(f.key as typeof scopeFilter)}
-            className={`px-3.5 py-1.5 rounded-lg font-bold transition cursor-pointer ${
-              scopeFilter === f.key
-                ? "bg-[#0B4F32] text-white"
-                : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
-            }`}
-          >
-            {f.label}
-          </button>
-        ))}
+        <button
+          type="button"
+          onClick={() => setTypeFilter("ALL_ITEMS")}
+          className={`px-3.5 py-1.5 rounded-lg font-bold transition cursor-pointer ${
+            typeFilter === "ALL_ITEMS"
+              ? "bg-[#0B4F32] text-white"
+              : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+          }`}
+        >
+          الكل ({rules.length})
+        </button>
+        {ALL_BENEFICIARY_TYPES.map((t) => {
+          const cnt = rules.filter((r) => (r.allowedBeneficiaries || []).includes(t)).length;
+          return (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTypeFilter(t)}
+              className={`px-3.5 py-1.5 rounded-lg font-bold transition cursor-pointer ${
+                typeFilter === t
+                  ? "bg-[#0B4F32] text-white"
+                  : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              {BENEFICIARY_LABELS[t]} ({cnt})
+            </button>
+          );
+        })}
       </div>
 
-      {/* Create / Edit Form */}
+      {/* Create / Edit Dynamic Form */}
       {(showNew || editingId) && (
         <form
           onSubmit={editingId ? handleSaveEdit : handleCreate}
@@ -267,18 +331,20 @@ export default function AdminGeneralRulesPage() {
                 required
                 value={form.nameAr}
                 onChange={(e) => setForm({ ...form, nameAr: e.target.value })}
-                placeholder="مثال: التحقق من شهادة الزكاة والدخل"
+                placeholder="مثال: التحقق من تصريح الجمعية التطوعية"
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"
               />
             </div>
 
             {!editingId && (
               <div className="sm:col-span-3">
-                <label className="block font-bold text-slate-700 mb-1">الرمز البرمجي (اختياري)</label>
+                <label className="block font-bold text-slate-700 mb-1">
+                  الرمز البرمجي (اختياري)
+                </label>
                 <input
                   value={form.code}
                   onChange={(e) => setForm({ ...form, code: e.target.value })}
-                  placeholder="ZATCA_CERT"
+                  placeholder="VOLUNTARY_PERMIT"
                   dir="ltr"
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono"
                 />
@@ -286,25 +352,9 @@ export default function AdminGeneralRulesPage() {
             )}
 
             <div className={editingId ? "sm:col-span-4" : "sm:col-span-4"}>
-              <label className="block font-bold text-slate-700 mb-1">نطاق المستفيد</label>
-              <select
-                value={form.beneficiaryScope}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    beneficiaryScope: e.target.value as typeof form.beneficiaryScope,
-                  })
-                }
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
-              >
-                <option value="ALL">أفراد وشركات (الجميع)</option>
-                <option value="INDIVIDUAL">أفراد فقط</option>
-                <option value="BUSINESS">شركات / قطاع أعمال فقط</option>
-              </select>
-            </div>
-
-            <div className={editingId ? "sm:col-span-3" : "sm:col-span-4"}>
-              <label className="block font-bold text-slate-700 mb-1">نوع المعاملات في الخدمة</label>
+              <label className="block font-bold text-slate-700 mb-1">
+                نوع المعاملات في الخدمة
+              </label>
               <select
                 value={form.paramType}
                 onChange={(e) =>
@@ -322,7 +372,7 @@ export default function AdminGeneralRulesPage() {
               </select>
             </div>
 
-            <div className={editingId ? "sm:col-span-12" : "sm:col-span-8"}>
+            <div className={editingId ? "sm:col-span-3" : "sm:col-span-12"}>
               <label className="block font-bold text-slate-700 mb-1">وصف مختصر</label>
               <input
                 value={form.description}
@@ -331,70 +381,99 @@ export default function AdminGeneralRulesPage() {
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"
               />
             </div>
+          </div>
 
-            {(form.beneficiaryScope === "ALL" || form.beneficiaryScope === "INDIVIDUAL") && (
-              <>
-                <div className="sm:col-span-7 bg-sky-50/70 border border-sky-200 rounded-xl p-3">
-                  <label className="block font-bold text-sky-900 mb-1">
-                    صياغة الشرط للأفراد
-                  </label>
-                  <input
-                    value={form.individualConditionAr}
-                    onChange={(e) =>
-                      setForm({ ...form, individualConditionAr: e.target.value })
-                    }
-                    placeholder="مثال: ألا يقل عمر المتقدم عن {{minAge}} سنة"
-                    className="w-full px-3 py-2 rounded-lg border border-sky-200 bg-white"
-                  />
-                </div>
-                <div className="sm:col-span-5 bg-sky-50/70 border border-sky-200 rounded-xl p-3">
-                  <label className="block font-bold text-sky-900 mb-1">
-                    رابط التكامل للأفراد (WSO2)
-                  </label>
-                  <input
-                    value={form.individualWso2Endpoint}
-                    onChange={(e) =>
-                      setForm({ ...form, individualWso2Endpoint: e.target.value })
-                    }
-                    placeholder="/api/mock-wso2/nafath-profile"
-                    dir="ltr"
-                    className="w-full px-3 py-2 rounded-lg border border-sky-200 bg-white font-mono"
-                  />
-                </div>
-              </>
-            )}
+          {/* Dynamic Beneficiary Type Multi-Selector */}
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-extrabold text-slate-800">
+                فئات المستفيدين المشمولة بهذه القاعدة (اختر فئة أو أكثر):
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setForm((prev) => ({
+                    ...prev,
+                    allowedBeneficiaries: [...ALL_BENEFICIARY_TYPES],
+                  }))
+                }
+                className="text-[11px] font-bold text-[#1B8354] hover:underline cursor-pointer"
+              >
+                تحديد جميع الفئات الخمس
+              </button>
+            </div>
 
-            {(form.beneficiaryScope === "ALL" || form.beneficiaryScope === "BUSINESS") && (
-              <>
-                <div className="sm:col-span-7 bg-indigo-50/70 border border-indigo-200 rounded-xl p-3">
-                  <label className="block font-bold text-indigo-900 mb-1">
-                    صياغة الشرط للشركات وقطاع الأعمال
-                  </label>
-                  <input
-                    value={form.businessConditionAr}
-                    onChange={(e) =>
-                      setForm({ ...form, businessConditionAr: e.target.value })
-                    }
-                    placeholder="مثال: وجود سجل تجاري ساري المفعول للمنشأة"
-                    className="w-full px-3 py-2 rounded-lg border border-indigo-200 bg-white"
-                  />
-                </div>
-                <div className="sm:col-span-5 bg-indigo-50/70 border border-indigo-200 rounded-xl p-3">
-                  <label className="block font-bold text-indigo-900 mb-1">
-                    رابط التكامل للشركات (WSO2)
-                  </label>
-                  <input
-                    value={form.businessWso2Endpoint}
-                    onChange={(e) =>
-                      setForm({ ...form, businessWso2Endpoint: e.target.value })
-                    }
-                    placeholder="/api/mock-wso2/cr-verify"
-                    dir="ltr"
-                    className="w-full px-3 py-2 rounded-lg border border-indigo-200 bg-white font-mono"
-                  />
-                </div>
-              </>
-            )}
+            <div className="flex flex-wrap gap-2">
+              {ALL_BENEFICIARY_TYPES.map((t) => {
+                const selected = form.allowedBeneficiaries.includes(t);
+                const st = TYPE_STYLE[t];
+                const Icon = st.Icon;
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => toggleAllowedType(t)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-bold transition cursor-pointer ${
+                      selected
+                        ? "bg-[#1B8354] text-white border-[#1B8354]"
+                        : "bg-white text-slate-600 border-slate-300 hover:border-[#1B8354]"
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{BENEFICIARY_LABELS[t]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Dynamic Per-Type Condition & WSO2 Endpoint Inputs */}
+          <div className="space-y-2.5">
+            <div className="font-bold text-slate-700">
+              تخصيص صياغة الشرط ورابط التكامل لكل فئة مختارة:
+            </div>
+            <div className="space-y-2.5">
+              {form.allowedBeneficiaries.map((t) => {
+                const st = TYPE_STYLE[t];
+                const Icon = st.Icon;
+                const cfg = form.typeConfigs[t] || { conditionAr: "", wso2Endpoint: "" };
+                return (
+                  <div
+                    key={t}
+                    className={`p-3 rounded-xl border grid grid-cols-1 sm:grid-cols-12 gap-3 ${st.boxCls}`}
+                  >
+                    <div className="sm:col-span-7">
+                      <label className={`flex items-center gap-1.5 font-bold mb-1 ${st.titleCls}`}>
+                        <Icon className="w-3.5 h-3.5" />
+                        صياغة الشرط ({BENEFICIARY_LABELS[t]})
+                      </label>
+                      <input
+                        value={cfg.conditionAr || ""}
+                        onChange={(e) =>
+                          updateTypeConfig(t, { conditionAr: e.target.value })
+                        }
+                        placeholder={`اكتب نص الشرط الظاهر لفئة ${BENEFICIARY_LABELS[t]}...`}
+                        className={`w-full px-3 py-2 rounded-lg border bg-white ${st.inputCls}`}
+                      />
+                    </div>
+                    <div className="sm:col-span-5">
+                      <label className={`block font-bold mb-1 ${st.titleCls}`}>
+                        رابط التكامل WSO2 ({BENEFICIARY_LABELS[t]}) - اختياري
+                      </label>
+                      <input
+                        value={cfg.wso2Endpoint || ""}
+                        onChange={(e) =>
+                          updateTypeConfig(t, { wso2Endpoint: e.target.value })
+                        }
+                        placeholder="/api/mock-wso2/..."
+                        dir="ltr"
+                        className={`w-full px-3 py-2 rounded-lg border bg-white font-mono ${st.inputCls}`}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
@@ -425,8 +504,7 @@ export default function AdminGeneralRulesPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filtered.map((rule) => {
-            const scope = SCOPE_META[rule.beneficiaryScope] || SCOPE_META.ALL;
-            const ScopeIcon = scope.icon;
+            const allowed = rule.allowedBeneficiaries || [];
             return (
               <div
                 key={rule.id}
@@ -470,21 +548,29 @@ export default function AdminGeneralRulesPage() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 text-[10px]">
-                  <span
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border font-bold ${scope.cls}`}
-                  >
-                    <ScopeIcon className="w-3 h-3" />
-                    {scope.label}
-                  </span>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-bold">
+                {/* Dynamic Badges for Supported Beneficiary Types */}
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                  {allowed.map((t) => {
+                    const st = TYPE_STYLE[t];
+                    const Icon = st.Icon;
+                    return (
+                      <span
+                        key={t}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-bold ${st.badgeCls}`}
+                      >
+                        <Icon className="w-3 h-3" />
+                        {BENEFICIARY_LABELS[t]}
+                      </span>
+                    );
+                  })}
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-bold">
                     <SlidersHorizontal className="w-3 h-3" />
                     {PARAM_META[rule.paramType] || rule.paramType}
                   </span>
                   <button
                     type="button"
                     onClick={() => handleToggleActive(rule)}
-                    className={`mr-auto px-2.5 py-1 rounded-full font-bold cursor-pointer ${
+                    className={`mr-auto px-2.5 py-0.5 rounded-full font-bold cursor-pointer ${
                       rule.isActive
                         ? "bg-emerald-50 text-[#1B8354]"
                         : "bg-slate-100 text-slate-500"
@@ -494,42 +580,41 @@ export default function AdminGeneralRulesPage() {
                   </button>
                 </div>
 
+                {/* Dynamic Per-Type Conditions Preview */}
                 <div className="space-y-2 pt-2 border-t border-slate-100 text-[11px]">
-                  {(rule.beneficiaryScope === "ALL" || rule.beneficiaryScope === "INDIVIDUAL") && (
-                    <div className="p-2.5 rounded-xl bg-sky-50/70 border border-sky-100 space-y-1">
-                      <div className="font-bold text-sky-900 flex items-center justify-between">
-                        <span className="inline-flex items-center gap-1">
-                          <User className="w-3 h-3" />
-                          شرط الأفراد:
-                        </span>
-                        {rule.individualWso2Endpoint && (
-                          <span className="inline-flex items-center gap-1 font-mono text-[10px] text-sky-700">
-                            <Plug className="w-3 h-3" />
-                            {rule.individualWso2Endpoint}
+                  {allowed.map((t) => {
+                    const st = TYPE_STYLE[t];
+                    const Icon = st.Icon;
+                    const cfg = rule.typeConfigs?.[t];
+                    const condText =
+                      cfg?.conditionAr ||
+                      (t === "BUSINESS"
+                        ? rule.businessConditionAr
+                        : rule.individualConditionAr) ||
+                      "—";
+                    const endpoint =
+                      cfg?.wso2Endpoint ||
+                      (t === "BUSINESS"
+                        ? rule.businessWso2Endpoint
+                        : rule.individualWso2Endpoint);
+                    return (
+                      <div key={t} className={`p-2.5 rounded-xl border space-y-1 ${st.boxCls}`}>
+                        <div className={`font-bold flex items-center justify-between ${st.titleCls}`}>
+                          <span className="inline-flex items-center gap-1">
+                            <Icon className="w-3 h-3" />
+                            شرط {BENEFICIARY_LABELS[t]}:
                           </span>
-                        )}
+                          {endpoint && (
+                            <span className="inline-flex items-center gap-1 font-mono text-[10px] opacity-80">
+                              <Plug className="w-3 h-3" />
+                              {endpoint}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-slate-700">{condText}</div>
                       </div>
-                      <div className="text-slate-700">{rule.individualConditionAr || "—"}</div>
-                    </div>
-                  )}
-
-                  {(rule.beneficiaryScope === "ALL" || rule.beneficiaryScope === "BUSINESS") && (
-                    <div className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-100 space-y-1">
-                      <div className="font-bold text-indigo-900 flex items-center justify-between">
-                        <span className="inline-flex items-center gap-1">
-                          <Building2 className="w-3 h-3" />
-                          شرط الشركات:
-                        </span>
-                        {rule.businessWso2Endpoint && (
-                          <span className="inline-flex items-center gap-1 font-mono text-[10px] text-indigo-700">
-                            <Plug className="w-3 h-3" />
-                            {rule.businessWso2Endpoint}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-slate-700">{rule.businessConditionAr || "—"}</div>
-                    </div>
-                  )}
+                    );
+                  })}
                 </div>
               </div>
             );

@@ -1,6 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ensureGeneralRulesSeeded } from "@/lib/general-rules-seed";
+import { ALL_BENEFICIARY_TYPES, type BeneficiaryType, type GeneralRuleTypeConfig } from "@/lib/types";
+
+function parseJson<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
 
 function serializeRule(r: {
   id: string;
@@ -10,6 +20,8 @@ function serializeRule(r: {
   description: string;
   category: string;
   beneficiaryScope: string;
+  allowedBeneficiaries: string;
+  typeConfigs: string;
   paramType: string;
   defaultParams: string;
   individualConditionAr: string;
@@ -20,16 +32,56 @@ function serializeRule(r: {
   isActive: boolean;
   sortOrder: number;
 }) {
-  let parsedParams: Record<string, unknown> = {};
-  try {
-    parsedParams = JSON.parse(r.defaultParams || "{}") as Record<string, unknown>;
-  } catch {
-    parsedParams = {};
+  const defaultParams = parseJson<Record<string, unknown>>(r.defaultParams, {});
+  let allowedBeneficiaries = parseJson<BeneficiaryType[]>(
+    r.allowedBeneficiaries,
+    []
+  );
+  if (!Array.isArray(allowedBeneficiaries) || allowedBeneficiaries.length === 0) {
+    if (r.beneficiaryScope === "INDIVIDUAL") allowedBeneficiaries = ["INDIVIDUAL"];
+    else if (r.beneficiaryScope === "BUSINESS") allowedBeneficiaries = ["BUSINESS"];
+    else allowedBeneficiaries = [...ALL_BENEFICIARY_TYPES];
   }
+
+  const typeConfigs = parseJson<Partial<Record<BeneficiaryType, GeneralRuleTypeConfig>>>(
+    r.typeConfigs,
+    {}
+  );
+
+  // Hydrate typeConfigs from legacy columns if missing
+  if (
+    allowedBeneficiaries.includes("INDIVIDUAL") &&
+    !typeConfigs.INDIVIDUAL &&
+    (r.individualConditionAr || r.individualWso2Endpoint)
+  ) {
+    typeConfigs.INDIVIDUAL = {
+      conditionAr: r.individualConditionAr || "",
+      wso2Endpoint: r.individualWso2Endpoint || null,
+    };
+  }
+  if (
+    allowedBeneficiaries.includes("BUSINESS") &&
+    !typeConfigs.BUSINESS &&
+    (r.businessConditionAr || r.businessWso2Endpoint)
+  ) {
+    typeConfigs.BUSINESS = {
+      conditionAr: r.businessConditionAr || "",
+      wso2Endpoint: r.businessWso2Endpoint || null,
+    };
+  }
+
   return {
     ...r,
-    defaultParams: parsedParams,
+    allowedBeneficiaries,
+    typeConfigs,
+    defaultParams,
   };
+}
+
+function summarizeScope(allowed: BeneficiaryType[]): string {
+  if (allowed.length === ALL_BENEFICIARY_TYPES.length) return "ALL";
+  if (allowed.length === 1) return allowed[0];
+  return "CUSTOM";
 }
 
 export async function GET() {
@@ -59,6 +111,14 @@ export async function POST(request: NextRequest) {
       .replace(/[^A-Z0-9_]/g, "");
     const code = rawCode || `RULE_${Math.floor(100 + Math.random() * 899)}`;
 
+    const allowedBeneficiaries: BeneficiaryType[] =
+      Array.isArray(body.allowedBeneficiaries) && body.allowedBeneficiaries.length > 0
+        ? body.allowedBeneficiaries
+        : [...ALL_BENEFICIARY_TYPES];
+
+    const typeConfigs =
+      (body.typeConfigs as Partial<Record<BeneficiaryType, GeneralRuleTypeConfig>>) || {};
+
     const maxSort = await prisma.generalRule.aggregate({ _max: { sortOrder: true } });
 
     const created = await prisma.generalRule.create({
@@ -68,13 +128,15 @@ export async function POST(request: NextRequest) {
         nameEn: String(body.nameEn || code).trim(),
         description: String(body.description || "").trim(),
         category: String(body.category || "ELIGIBILITY"),
-        beneficiaryScope: String(body.beneficiaryScope || "ALL"),
+        beneficiaryScope: summarizeScope(allowedBeneficiaries),
+        allowedBeneficiaries: JSON.stringify(allowedBeneficiaries),
+        typeConfigs: JSON.stringify(typeConfigs),
         paramType: String(body.paramType || "NONE"),
         defaultParams: JSON.stringify(body.defaultParams || {}),
-        individualConditionAr: String(body.individualConditionAr || "").trim(),
-        businessConditionAr: String(body.businessConditionAr || "").trim(),
-        individualWso2Endpoint: body.individualWso2Endpoint || null,
-        businessWso2Endpoint: body.businessWso2Endpoint || null,
+        individualConditionAr: typeConfigs.INDIVIDUAL?.conditionAr || "",
+        businessConditionAr: typeConfigs.BUSINESS?.conditionAr || "",
+        individualWso2Endpoint: typeConfigs.INDIVIDUAL?.wso2Endpoint || null,
+        businessWso2Endpoint: typeConfigs.BUSINESS?.wso2Endpoint || null,
         isBuiltIn: false,
         isActive: body.isActive ?? true,
         sortOrder: (maxSort._max.sortOrder || 0) + 1,
@@ -83,7 +145,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(serializeRule(created), { status: 201 });
   } catch (err) {
     console.error("POST /api/general-rules error:", err);
-    return NextResponse.json({ error: "تعذر إنشاء القاعدة، تأكد من عدم تكرار الرمز" }, { status: 400 });
+    return NextResponse.json(
+      { error: "تعذر إنشاء القاعدة، تأكد من عدم تكرار الرمز" },
+      { status: 400 }
+    );
   }
 }
 
@@ -93,6 +158,16 @@ export async function PUT(request: NextRequest) {
     const id = String(body.id || "");
     if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
 
+    const allowedBeneficiaries: BeneficiaryType[] | undefined = Array.isArray(
+      body.allowedBeneficiaries
+    )
+      ? body.allowedBeneficiaries
+      : undefined;
+
+    const typeConfigs = body.typeConfigs as
+      | Partial<Record<BeneficiaryType, GeneralRuleTypeConfig>>
+      | undefined;
+
     const updated = await prisma.generalRule.update({
       where: { id },
       data: {
@@ -100,7 +175,21 @@ export async function PUT(request: NextRequest) {
         nameEn: body.nameEn,
         description: body.description,
         category: body.category,
-        beneficiaryScope: body.beneficiaryScope,
+        ...(allowedBeneficiaries
+          ? {
+              beneficiaryScope: summarizeScope(allowedBeneficiaries),
+              allowedBeneficiaries: JSON.stringify(allowedBeneficiaries),
+            }
+          : {}),
+        ...(typeConfigs !== undefined
+          ? {
+              typeConfigs: JSON.stringify(typeConfigs),
+              individualConditionAr: typeConfigs.INDIVIDUAL?.conditionAr ?? "",
+              businessConditionAr: typeConfigs.BUSINESS?.conditionAr ?? "",
+              individualWso2Endpoint: typeConfigs.INDIVIDUAL?.wso2Endpoint ?? null,
+              businessWso2Endpoint: typeConfigs.BUSINESS?.wso2Endpoint ?? null,
+            }
+          : {}),
         paramType: body.paramType,
         defaultParams:
           body.defaultParams !== undefined
@@ -108,10 +197,6 @@ export async function PUT(request: NextRequest) {
               ? body.defaultParams
               : JSON.stringify(body.defaultParams)
             : undefined,
-        individualConditionAr: body.individualConditionAr,
-        businessConditionAr: body.businessConditionAr,
-        individualWso2Endpoint: body.individualWso2Endpoint ?? undefined,
-        businessWso2Endpoint: body.businessWso2Endpoint ?? undefined,
         isActive: body.isActive,
       },
     });

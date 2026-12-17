@@ -60,9 +60,11 @@ export default function MyRequestsPage() {
           <div className="flex items-center gap-6 overflow-x-auto">
             {[
               { key: "ALL", label: "جميع الطلبات" },
-              { key: "INDIVIDUAL", label: "طلبات حساب الأفراد" },
-              { key: "BUSINESS", label: "طلبات حساب الأعمال" },
+              { key: "INDIVIDUAL", label: "طلبات الأفراد" },
+              { key: "BUSINESS", label: "طلبات قطاع الأعمال" },
               { key: "GOVERNMENT", label: "طلبات الجهات الحكومية" },
+              { key: "VISITOR", label: "طلبات زوار المملكة" },
+              { key: "VOLUNTARY", label: "طلبات الجمعيات التطوعية" },
             ].map((t) => {
               const active = accountTab === t.key;
               return (

@@ -12,11 +12,12 @@ import {
   FileCheck2,
   ExternalLink,
 } from "lucide-react";
-import type {
-  BeneficiaryType,
-  GeneralRuleItem,
-  ServiceEligibilityConfig,
-  ServiceGeneralRuleBinding,
+import {
+  BENEFICIARY_LABELS,
+  type BeneficiaryType,
+  type GeneralRuleItem,
+  type ServiceEligibilityConfig,
+  type ServiceGeneralRuleBinding,
 } from "@/lib/types";
 import {
   COMMON_ISIC_PRESETS,
@@ -196,9 +197,10 @@ export function ServiceEligibilityEditor({
           .map((rule) => {
             const b = getBinding(rule.code);
             const checked = Boolean(b?.enabled);
+            const allowedList = rule.allowedBeneficiaries || [];
             const scopeInactive =
-              (rule.beneficiaryScope === "INDIVIDUAL" && !hasIndividual) ||
-              (rule.beneficiaryScope === "BUSINESS" && !hasBusiness);
+              allowedList.length > 0 &&
+              !allowedList.some((bt) => beneficiaryTypes.includes(bt));
 
             return (
               <div
@@ -223,22 +225,28 @@ export function ServiceEligibilityEditor({
                       <span className="font-extrabold text-slate-900">
                         {rule.nameAr}
                       </span>
-                      {rule.beneficiaryScope === "ALL" ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-[#146C43] border border-emerald-200 text-[10px] font-bold">
-                          <Users className="w-3 h-3" />
-                          أفراد وشركات
-                        </span>
-                      ) : rule.beneficiaryScope === "INDIVIDUAL" ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-bold">
-                          <User className="w-3 h-3" />
-                          أفراد فقط
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold">
-                          <Building2 className="w-3 h-3" />
-                          شركات فقط
-                        </span>
-                      )}
+                      <div className="flex flex-wrap gap-1">
+                        {allowedList.length >= 5 ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-[#146C43] border border-emerald-200 text-[10px] font-bold">
+                            <Users className="w-3 h-3" />
+                            جميع الفئات (5)
+                          </span>
+                        ) : (
+                          allowedList.map((bt) => (
+                            <span
+                              key={bt}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-bold"
+                            >
+                              {bt === "BUSINESS" ? (
+                                <Building2 className="w-3 h-3" />
+                              ) : (
+                                <User className="w-3 h-3" />
+                              )}
+                              {BENEFICIARY_LABELS[bt] || bt}
+                            </span>
+                          ))
+                        )}
+                      </div>
                     </div>
                     <p className="text-[11px] text-slate-500 mt-0.5">
                       {rule.description}

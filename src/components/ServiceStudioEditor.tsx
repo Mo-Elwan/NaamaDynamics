@@ -35,7 +35,7 @@ import type {
   ServiceEligibilityConfig,
   WorkflowStepDef,
 } from "@/lib/types";
-import { BENEFICIARY_LABELS } from "@/lib/types";
+import { ALL_BENEFICIARY_TYPES, BENEFICIARY_LABELS } from "@/lib/types";
 import { TEXT_VALIDATION_PRESETS } from "@/lib/validation-presets";
 import { isForwardWorkflowStage } from "@/lib/workflow-utils";
 import { CopyFormModal } from "./CopyFormModal";
@@ -853,7 +853,7 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                 <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
                   <h3 className="font-bold text-slate-900 text-sm">الفئات المستفيدة *</h3>
                   <div className="space-y-2.5">
-                    {(["INDIVIDUAL", "BUSINESS", "GOVERNMENT"] as BeneficiaryType[]).map((b) => (
+                    {ALL_BENEFICIARY_TYPES.map((b) => (
                       <label
                         key={b}
                         className="flex items-center gap-3 p-3 rounded-lg border border-slate-200 hover:border-[#1B8354] cursor-pointer"

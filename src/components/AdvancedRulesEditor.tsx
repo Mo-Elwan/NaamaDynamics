@@ -617,8 +617,10 @@ export function AdvancedRulesEditor({
                   className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold"
                 >
                   <option value="INDIVIDUAL">أفراد</option>
-                  <option value="BUSINESS">قطاع أعمال / شركات</option>
+                  <option value="BUSINESS">قطاع أعمال</option>
                   <option value="GOVERNMENT">جهات حكومية</option>
+                  <option value="VISITOR">زوار المملكة</option>
+                  <option value="VOLUNTARY">الجمعيات التطوعية</option>
                 </select>
               </div>
               <button
@@ -1278,8 +1280,10 @@ export function AdvancedRulesEditor({
                                   className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white font-semibold"
                                 >
                                   <option value="INDIVIDUAL">أفراد</option>
-                                  <option value="COMPANY">شركات</option>
+                                  <option value="BUSINESS">قطاع أعمال</option>
                                   <option value="GOVERNMENT">جهات حكومية</option>
+                                  <option value="VISITOR">زوار المملكة</option>
+                                  <option value="VOLUNTARY">الجمعيات التطوعية</option>
                                 </select>
                               ) : hasStaticOptions ? (
                                 <select
