@@ -193,6 +193,12 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
   const [eligibilityRules, setEligibilityRules] = useState<ServiceEligibilityConfig>({
     generalRules: [],
   });
+  const [formUsage, setFormUsage] = useState<{
+    totalRequests: number;
+    fieldCounts: Record<string, number>;
+    sectionCounts: Record<string, number>;
+  }>({ totalRequests: 0, fieldCounts: {}, sectionCounts: {} });
+  const [deleteBlockedNotice, setDeleteBlockedNotice] = useState<string | null>(null);
 
   // Dynamic Sequential Workflow State
   const [workflowSteps, setWorkflowSteps] = useState<WorkflowStepDef[]>(DEFAULT_WORKFLOW);
@@ -232,6 +238,15 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
     }
 
     if (serviceId) {
+      fetch(`/api/services/${serviceId}/form-usage`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((usage) => {
+          if (usage && usage.fieldCounts) {
+            setFormUsage(usage);
+          }
+        })
+        .catch(() => {});
+
       fetch(`/api/services/${serviceId}`)
         .then((r) => r.json())
         .then((s: ParsedService) => {
@@ -315,7 +330,43 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
     });
   };
 
+  const getFieldUsageCount = (key: string): number =>
+    formUsage.fieldCounts[key] || 0;
+
+  const getSectionUsageCount = (sec: FormSection): number => {
+    const secCnt = formUsage.sectionCounts[sec.id] || 0;
+    const maxField = sec.fields.reduce(
+      (max, f) => Math.max(max, getFieldUsageCount(f.key)),
+      0
+    );
+    return Math.max(secCnt, maxField);
+  };
+
+  const getStepUsageCount = (step: FormStep): number =>
+    step.sections.reduce(
+      (max, sec) => Math.max(max, getSectionUsageCount(sec)),
+      0
+    );
+
+  const toggleStepActive = (stepIdx: number) => {
+    setFormSchema((prev) =>
+      prev.map((st, i) =>
+        i === stepIdx ? { ...st, isActive: st.isActive === false } : st
+      )
+    );
+  };
+
   const removeFormStep = (stepIdx: number) => {
+    const step = formSchema[stepIdx];
+    if (!step) return;
+    const usedCount = getStepUsageCount(step);
+    if (usedCount > 0) {
+      setDeleteBlockedNotice(
+        `لا يمكن حذف خطوة الـ Wizard «${step.title}» لوجود بيانات مدخلة عليها في ${usedCount} طلب سابق. يمكنك فقط تحويل حالتها إلى «غير نشط» (Inactive).`
+      );
+      return;
+    }
+    setDeleteBlockedNotice(null);
     setFormSchema((prev) => prev.filter((_, i) => i !== stepIdx));
   };
 
@@ -328,6 +379,7 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
       id: uid("sec"),
       title: "قسم بيانات جديد",
       description: "",
+      isActive: true,
       fields: [],
     };
     setFormSchema((prev) =>
@@ -349,6 +401,16 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
   };
 
   const removeSection = (stepIdx: number, secIdx: number) => {
+    const sec = formSchema[stepIdx]?.sections[secIdx];
+    if (!sec) return;
+    const usedCount = getSectionUsageCount(sec);
+    if (usedCount > 0) {
+      setDeleteBlockedNotice(
+        `لا يمكن حذف القسم «${sec.title}» لوجود بيانات مدخلة عليه في ${usedCount} طلب سابق. يمكنك فقط تحويل حالته إلى «غير نشط» (Inactive).`
+      );
+      return;
+    }
+    setDeleteBlockedNotice(null);
     setFormSchema((prev) =>
       prev.map((st, i) =>
         i === stepIdx ? { ...st, sections: st.sections.filter((_, j) => j !== secIdx) } : st
@@ -363,6 +425,7 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
       label: "حقل جديد",
       type: "text",
       required: true,
+      isActive: true,
       placeholder: "",
       colSpan: 1,
     };
@@ -426,6 +489,16 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
   };
 
   const removeField = (stepIdx: number, secIdx: number, fldIdx: number) => {
+    const fld = formSchema[stepIdx]?.sections[secIdx]?.fields[fldIdx];
+    if (!fld) return;
+    const usedCount = getFieldUsageCount(fld.key);
+    if (usedCount > 0) {
+      setDeleteBlockedNotice(
+        `لا يمكن حذف الحقل «${fld.label}» لوجود بيانات مدخلة عليه في ${usedCount} طلب سابق. يمكنك فقط تحويل حالته إلى «غير نشط» (Inactive).`
+      );
+      return;
+    }
+    setDeleteBlockedNotice(null);
     setFormSchema((prev) =>
       prev.map((st, i) =>
         i === stepIdx
@@ -954,10 +1027,28 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
               </div>
             </div>
 
-            {formSchema.map((step, stepIdx) => (
+            {deleteBlockedNotice && (
+              <div className="p-4 rounded-xl bg-rose-50 border-2 border-rose-300 text-rose-900 flex items-center justify-between gap-3">
+                <div className="font-bold text-xs">{deleteBlockedNotice}</div>
+                <button
+                  type="button"
+                  onClick={() => setDeleteBlockedNotice(null)}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 font-bold text-[11px] cursor-pointer shrink-0"
+                >
+                  إغلاق
+                </button>
+              </div>
+            )}
+
+            {formSchema.map((step, stepIdx) => {
+              const stepActive = step.isActive !== false;
+              const stepUsed = getStepUsageCount(step);
+              return (
               <div
                 key={step.id}
-                className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs"
+                className={`bg-white rounded-xl border overflow-hidden shadow-2xs transition ${
+                  stepActive ? "border-slate-200" : "border-amber-300 bg-amber-50/20 opacity-75"
+                }`}
               >
                 <div className="bg-slate-50 px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3 flex-1 min-w-[240px]">
@@ -970,8 +1061,30 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                       className="font-bold text-sm text-slate-900 bg-white border border-slate-300 rounded-md px-3 py-1.5 flex-1 max-w-md"
                       placeholder="اسم الخطوة في الـ Stepper"
                     />
+                    {!stepActive && (
+                      <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold">
+                        غير نشط (Inactive)
+                      </span>
+                    )}
+                    {stepUsed > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-800 text-[10px] font-bold">
+                        مستخدم في {stepUsed} طلب
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleStepActive(stepIdx)}
+                      className={`px-2.5 py-1.5 rounded-md border text-[11px] font-bold cursor-pointer ${
+                        stepActive
+                          ? "bg-emerald-50 border-emerald-200 text-[#146C43] hover:bg-emerald-100"
+                          : "bg-slate-100 border-slate-300 text-slate-600 hover:bg-slate-200"
+                      }`}
+                      title="تبديل حالة الخطوة بين نشط وغير نشط"
+                    >
+                      {stepActive ? "نشط" : "غير نشط"}
+                    </button>
                     <button
                       type="button"
                       disabled={stepIdx === 0}
@@ -1003,6 +1116,11 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                         type="button"
                         onClick={() => removeFormStep(stepIdx)}
                         className="p-1.5 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                        title={
+                          stepUsed > 0
+                            ? "مرتبط بطلبات سابقة — لا يمكن الحذف"
+                            : "حذف الخطوة"
+                        }
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -1011,21 +1129,40 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                 </div>
 
                 <div className="p-5 space-y-5">
-                  {step.sections.map((sec, secIdx) => (
+                  {step.sections.map((sec, secIdx) => {
+                    const secActive = sec.isActive !== false;
+                    const secUsed = getSectionUsageCount(sec);
+                    return (
                     <div
                       key={sec.id}
-                      className="border border-slate-200 rounded-lg p-4 space-y-4 bg-[#FAFCFB]"
+                      className={`border rounded-lg p-4 space-y-4 transition ${
+                        secActive
+                          ? "border-slate-200 bg-[#FAFCFB]"
+                          : "border-dashed border-amber-300 bg-amber-50/30 opacity-75"
+                      }`}
                     >
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
                         <div className="sm:col-span-4">
-                          <label className="block text-[11px] text-slate-500 mb-1">عنوان القسم</label>
+                          <label className="flex items-center gap-2 text-[11px] text-slate-500 mb-1">
+                            <span>عنوان القسم</span>
+                            {!secActive && (
+                              <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[9px] font-bold">
+                                غير نشط
+                              </span>
+                            )}
+                            {secUsed > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 text-[9px] font-bold">
+                                {secUsed} طلب
+                              </span>
+                            )}
+                          </label>
                           <input
                             value={sec.title}
                             onChange={(e) => updateSection(stepIdx, secIdx, { title: e.target.value })}
                             className="w-full px-3 py-1.5 rounded border border-slate-300 bg-white font-bold"
                           />
                         </div>
-                        <div className="sm:col-span-6">
+                        <div className="sm:col-span-5">
                           <label className="block text-[11px] text-slate-500 mb-1">
                             وصف القسم (يظهر يمين الشاشة بهوية نما)
                           </label>
@@ -1037,7 +1174,20 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                             className="w-full px-3 py-1.5 rounded border border-slate-300 bg-white"
                           />
                         </div>
-                        <div className="sm:col-span-2 flex justify-end gap-1.5 pt-4">
+                        <div className="sm:col-span-3 flex justify-end items-center gap-1.5 pt-4">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateSection(stepIdx, secIdx, { isActive: !secActive })
+                            }
+                            className={`px-2 py-1.5 rounded border text-[10px] font-bold cursor-pointer ${
+                              secActive
+                                ? "bg-emerald-50 border-emerald-200 text-[#146C43]"
+                                : "bg-slate-100 border-slate-300 text-slate-600"
+                            }`}
+                          >
+                            {secActive ? "نشط" : "غير نشط"}
+                          </button>
                           <button
                             type="button"
                             onClick={() => addField(stepIdx, secIdx)}
@@ -1051,6 +1201,11 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                               type="button"
                               onClick={() => removeSection(stepIdx, secIdx)}
                               className="p-1.5 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                              title={
+                                secUsed > 0
+                                  ? "مرتبط بطلبات سابقة — لا يمكن الحذف"
+                                  : "حذف القسم"
+                              }
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -1099,10 +1254,17 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
 
                       {/* Fields List with Reordering & Extended Field Config */}
                       <div className="space-y-3">
-                        {sec.fields.map((fld, fldIdx) => (
+                        {sec.fields.map((fld, fldIdx) => {
+                          const fldActive = fld.isActive !== false;
+                          const fldUsed = getFieldUsageCount(fld.key);
+                          return (
                           <div
                             key={fld.id}
-                            className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-3"
+                            className={`rounded-lg p-3.5 space-y-3 border transition ${
+                              fldActive
+                                ? "bg-white border-slate-200"
+                                : "bg-amber-50/30 border-dashed border-amber-300 opacity-75"
+                            }`}
                           >
                             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
                               {/* Order & Label */}
@@ -1236,9 +1398,9 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                                 )}
                               </div>
 
-                              <div className="sm:col-span-2 pt-3 flex items-center justify-between gap-2">
+                              <div className="sm:col-span-2 pt-3 flex items-center justify-between gap-1.5">
                                 {fld.type !== "integration_display" ? (
-                                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                                  <label className="inline-flex items-center gap-1 cursor-pointer">
                                     <input
                                       type="checkbox"
                                       checked={fld.required}
@@ -1256,14 +1418,40 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                                     للعرض فقط
                                   </span>
                                 )}
-                                <button
-                                  type="button"
-                                  onClick={() => removeField(stepIdx, secIdx, fldIdx)}
-                                  className="p-1.5 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
-                                  title="حذف الحقل"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateField(stepIdx, secIdx, fldIdx, {
+                                        isActive: !fldActive,
+                                      })
+                                    }
+                                    className={`px-2 py-1 rounded border text-[10px] font-bold cursor-pointer ${
+                                      fldActive
+                                        ? "bg-emerald-50 border-emerald-200 text-[#146C43]"
+                                        : "bg-slate-100 border-slate-300 text-slate-600"
+                                    }`}
+                                    title={
+                                      fldUsed > 0
+                                        ? `مستخدم في ${fldUsed} طلب`
+                                        : "تبديل حالة الحقل"
+                                    }
+                                  >
+                                    {fldActive ? "نشط" : "غير نشط"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeField(stepIdx, secIdx, fldIdx)}
+                                    className="p-1.5 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                                    title={
+                                      fldUsed > 0
+                                        ? `مستخدم في ${fldUsed} طلب — لا يمكن الحذف`
+                                        : "حذف الحقل"
+                                    }
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </div>
                               </div>
                             </div>
 
@@ -1686,13 +1874,16 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                               </div>
                             )}
                           </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
-            ))}
+              );
+            })}
 
             {/* Tab 2 Footer: Prev + Save & Next */}
             <div className="pt-5 border-t border-slate-200 flex items-center justify-between gap-3">

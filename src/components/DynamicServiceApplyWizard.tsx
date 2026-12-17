@@ -236,7 +236,7 @@ export function DynamicServiceApplyWizard({
   const wizardSteps = useMemo(() => {
     if (!service) return [];
     const dynamicFormSteps = service.formSchema
-      .filter((fs) => !rulesResult.hiddenSteps.has(fs.id))
+      .filter((fs) => fs.isActive !== false && !rulesResult.hiddenSteps.has(fs.id))
       .map((fs, i) => ({
         id: fs.id || `form-${i}`,
         title: fs.title,
@@ -346,11 +346,11 @@ export function DynamicServiceApplyWizard({
       }
 
       for (const sec of activeStep.formStep.sections) {
-        if (rulesResult.hiddenSections.has(sec.id)) continue;
+        if (sec.isActive === false || rulesResult.hiddenSections.has(sec.id)) continue;
 
         if (sec.isRepeatable) {
           const hasRequired = sec.fields.some((f) => {
-            if (f.hidden || rulesResult.hiddenFields.has(f.key)) return false;
+            if (f.isActive === false || f.hidden || rulesResult.hiddenFields.has(f.key)) return false;
             return rulesResult.requiredOverrides[f.key] ?? f.required;
           });
           const rows = Array.isArray(formData[sec.id])
@@ -365,7 +365,7 @@ export function DynamicServiceApplyWizard({
           continue;
         }
         for (const field of sec.fields) {
-          if (field.hidden || rulesResult.hiddenFields.has(field.key)) continue;
+          if (field.isActive === false || field.hidden || rulesResult.hiddenFields.has(field.key)) continue;
           const val = formData[field.key];
           const isRequired = rulesResult.requiredOverrides[field.key] ?? field.required;
           if (isRequired) {
@@ -1043,7 +1043,7 @@ export function DynamicServiceApplyWizard({
             )}
 
             {activeStep.formStep.sections
-              .filter((section) => !rulesResult.hiddenSections.has(section.id))
+              .filter((section) => section.isActive !== false && !rulesResult.hiddenSections.has(section.id))
               .map((section, secIdx) => (
               <div
                 key={section.id}
@@ -1069,7 +1069,10 @@ export function DynamicServiceApplyWizard({
                   </h3>
                   {section.isRepeatable ? (
                     <RepeatableSectionCard
-                      section={section}
+                      section={{
+                        ...section,
+                        fields: section.fields.filter((f) => f.isActive !== false),
+                      }}
                       rows={
                         Array.isArray(formData[section.id])
                           ? (formData[section.id] as Array<Record<string, unknown>>)
@@ -1081,7 +1084,7 @@ export function DynamicServiceApplyWizard({
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       {section.fields
-                        .filter((f) => !f.hidden && !rulesResult.hiddenFields.has(f.key))
+                        .filter((f) => f.isActive !== false && !f.hidden && !rulesResult.hiddenFields.has(f.key))
                         .map((field) => {
                           const ssoVal =
                             field.ssoMapping && !formData[field.key]

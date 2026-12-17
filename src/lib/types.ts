@@ -84,6 +84,7 @@ export interface FormField {
   allowMultipleCoords?: boolean;
   // For fields inside a repeatable section: prevent duplicate values across rows
   preventDuplicate?: boolean;
+  isActive?: boolean;
 }
 
 export interface FormSection {
@@ -92,12 +93,14 @@ export interface FormSection {
   description: string;
   isRepeatable?: boolean;
   addButtonLabel?: string;
+  isActive?: boolean;
   fields: FormField[];
 }
 
 export interface FormStep {
   id: string;
   title: string;
+  isActive?: boolean;
   sections: FormSection[];
 }
 
