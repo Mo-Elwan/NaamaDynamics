@@ -17,6 +17,12 @@ export async function POST(request: NextRequest) {
       _max: { order: true },
     });
 
+    const allowedGroupIdsStr = Array.isArray(body.allowedGroupIds)
+      ? JSON.stringify(body.allowedGroupIds)
+      : typeof body.allowedGroupIds === "string"
+        ? body.allowedGroupIds
+        : "[]";
+
     const created = await prisma.stageTransition.create({
       data: {
         fromStageId,
@@ -27,6 +33,7 @@ export async function POST(request: NextRequest) {
         toStageCode,
         toStageNameAr: String(body.toStageNameAr || toStageCode),
         requiresComment: Boolean(body.requiresComment),
+        allowedGroupIds: allowedGroupIdsStr,
         isActive: body.isActive ?? true,
       },
     });
@@ -40,6 +47,13 @@ export async function POST(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   const body = await request.json();
+  const allowedGroupIdsStr =
+    body.allowedGroupIds !== undefined
+      ? Array.isArray(body.allowedGroupIds)
+        ? JSON.stringify(body.allowedGroupIds)
+        : String(body.allowedGroupIds)
+      : undefined;
+
   const updated = await prisma.stageTransition.update({
     where: { id: String(body.id) },
     data: {
@@ -49,6 +63,7 @@ export async function PUT(request: NextRequest) {
       toStageCode: body.toStageCode,
       toStageNameAr: body.toStageNameAr,
       requiresComment: Boolean(body.requiresComment),
+      ...(allowedGroupIdsStr !== undefined ? { allowedGroupIds: allowedGroupIdsStr } : {}),
       isActive: body.isActive ?? true,
     },
   });

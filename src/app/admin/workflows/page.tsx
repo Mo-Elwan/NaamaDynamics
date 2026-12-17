@@ -52,7 +52,19 @@ interface TransitionItem {
   toStageCode: string;
   toStageNameAr: string;
   requiresComment: boolean;
+  allowedGroupIds?: string | string[];
   isActive: boolean;
+}
+
+function parseAllowedGroupIds(raw?: string | string[] | null): string[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
 interface StageItem {
@@ -163,6 +175,7 @@ export default function AdminWorkflowsPage() {
     actionColor: "green",
     toStageCode: "",
     requiresComment: false,
+    allowedGroupIds: [] as string[],
   });
 
   // Edit Existing Transition inline panel
@@ -173,6 +186,7 @@ export default function AdminWorkflowsPage() {
     actionColor: "green",
     toStageCode: "",
     requiresComment: false,
+    allowedGroupIds: [] as string[],
   });
 
   const [addGroupId, setAddGroupId] = useState("");
@@ -466,6 +480,7 @@ export default function AdminWorkflowsPage() {
       actionColor: "green",
       toStageCode: "",
       requiresComment: false,
+      allowedGroupIds: [],
     });
     await loadAll(selectedWf.id, selectedStage.id, true);
   };
@@ -479,6 +494,7 @@ export default function AdminWorkflowsPage() {
       actionColor: tr.actionColor || "green",
       toStageCode: tr.toStageCode || "",
       requiresComment: Boolean(tr.requiresComment),
+      allowedGroupIds: parseAllowedGroupIds(tr.allowedGroupIds),
     });
   };
 
@@ -503,6 +519,7 @@ export default function AdminWorkflowsPage() {
         toStageCode: editTransForm.toStageCode,
         toStageNameAr: target?.nameAr || editTransForm.toStageCode,
         requiresComment: editTransForm.requiresComment,
+        allowedGroupIds: editTransForm.allowedGroupIds,
         isActive: true,
       }),
     });
@@ -1475,6 +1492,79 @@ export default function AdminWorkflowsPage() {
                                     ))}
                                 </select>
                               </div>
+                              <div className="sm:col-span-12 p-3 rounded-lg bg-white border border-slate-200 space-y-2">
+                                <div className="flex flex-wrap items-center gap-4">
+                                  <span className="font-bold text-slate-700">
+                                    صلاحية تنفيذ هذا الإجراء:
+                                  </span>
+                                  <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                                    <input
+                                      type="radio"
+                                      name="new-trans-perm-mode"
+                                      checked={newTrans.allowedGroupIds.length === 0}
+                                      onChange={() =>
+                                        setNewTrans({ ...newTrans, allowedGroupIds: [] })
+                                      }
+                                      className="accent-[#1B8354]"
+                                    />
+                                    <span>صلاحية المرحلة (جميع مجموعات المرحلة)</span>
+                                  </label>
+                                  <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                                    <input
+                                      type="radio"
+                                      name="new-trans-perm-mode"
+                                      checked={newTrans.allowedGroupIds.length > 0}
+                                      onChange={() => {
+                                        const fallback =
+                                          selectedStage.actors[0]?.groupId || groups[0]?.id;
+                                        if (fallback) {
+                                          setNewTrans({
+                                            ...newTrans,
+                                            allowedGroupIds: [fallback],
+                                          });
+                                        }
+                                      }}
+                                      className="accent-[#1B8354]"
+                                    />
+                                    <span>تخصيص على الإجراء (مجموعات محددة فقط)</span>
+                                  </label>
+                                </div>
+                                {newTrans.allowedGroupIds.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5 pt-1">
+                                    {groups.map((g) => {
+                                      const selected = newTrans.allowedGroupIds.includes(g.id);
+                                      const inStage = selectedStage.actors.some(
+                                        (a) => a.groupId === g.id
+                                      );
+                                      return (
+                                        <button
+                                          key={g.id}
+                                          type="button"
+                                          onClick={() => {
+                                            const next = selected
+                                              ? newTrans.allowedGroupIds.filter((id) => id !== g.id)
+                                              : [...newTrans.allowedGroupIds, g.id];
+                                            if (next.length > 0) {
+                                              setNewTrans({
+                                                ...newTrans,
+                                                allowedGroupIds: next,
+                                              });
+                                            }
+                                          }}
+                                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                                            selected
+                                              ? "bg-[#1B8354] text-white border-[#1B8354]"
+                                              : "bg-slate-50 text-slate-600 border-slate-200"
+                                          }`}
+                                        >
+                                          {g.nameAr}
+                                          {inStage ? " (بالمرحلة)" : ""}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
                               <div className="sm:col-span-8">
                                 <label className="inline-flex items-center gap-2 cursor-pointer font-bold text-slate-700">
                                   <input
@@ -1596,6 +1686,85 @@ export default function AdminWorkflowsPage() {
                                             ))}
                                         </select>
                                       </div>
+                                      <div className="sm:col-span-12 p-3 rounded-lg bg-white border border-emerald-200 space-y-2">
+                                        <div className="flex flex-wrap items-center gap-4">
+                                          <span className="font-bold text-slate-700">
+                                            صلاحية تنفيذ هذا الإجراء:
+                                          </span>
+                                          <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                                            <input
+                                              type="radio"
+                                              name={`edit-trans-perm-${tr.id}`}
+                                              checked={editTransForm.allowedGroupIds.length === 0}
+                                              onChange={() =>
+                                                setEditTransForm({
+                                                  ...editTransForm,
+                                                  allowedGroupIds: [],
+                                                })
+                                              }
+                                              className="accent-[#1B8354]"
+                                            />
+                                            <span>صلاحية المرحلة (جميع مجموعات المرحلة)</span>
+                                          </label>
+                                          <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                                            <input
+                                              type="radio"
+                                              name={`edit-trans-perm-${tr.id}`}
+                                              checked={editTransForm.allowedGroupIds.length > 0}
+                                              onChange={() => {
+                                                const fallback =
+                                                  selectedStage.actors[0]?.groupId || groups[0]?.id;
+                                                if (fallback) {
+                                                  setEditTransForm({
+                                                    ...editTransForm,
+                                                    allowedGroupIds: [fallback],
+                                                  });
+                                                }
+                                              }}
+                                              className="accent-[#1B8354]"
+                                            />
+                                            <span>تخصيص على الإجراء (مجموعات محددة فقط)</span>
+                                          </label>
+                                        </div>
+                                        {editTransForm.allowedGroupIds.length > 0 && (
+                                          <div className="flex flex-wrap gap-1.5 pt-1">
+                                            {groups.map((g) => {
+                                              const selected =
+                                                editTransForm.allowedGroupIds.includes(g.id);
+                                              const inStage = selectedStage.actors.some(
+                                                (a) => a.groupId === g.id
+                                              );
+                                              return (
+                                                <button
+                                                  key={g.id}
+                                                  type="button"
+                                                  onClick={() => {
+                                                    const next = selected
+                                                      ? editTransForm.allowedGroupIds.filter(
+                                                          (id) => id !== g.id
+                                                        )
+                                                      : [...editTransForm.allowedGroupIds, g.id];
+                                                    if (next.length > 0) {
+                                                      setEditTransForm({
+                                                        ...editTransForm,
+                                                        allowedGroupIds: next,
+                                                      });
+                                                    }
+                                                  }}
+                                                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                                                    selected
+                                                      ? "bg-[#1B8354] text-white border-[#1B8354]"
+                                                      : "bg-slate-50 text-slate-600 border-slate-200"
+                                                  }`}
+                                                >
+                                                  {g.nameAr}
+                                                  {inStage ? " (بالمرحلة)" : ""}
+                                                </button>
+                                              );
+                                            })}
+                                          </div>
+                                        )}
+                                      </div>
                                       <div className="sm:col-span-8">
                                         <label className="inline-flex items-center gap-2 cursor-pointer font-bold text-slate-700">
                                           <input
@@ -1634,6 +1803,11 @@ export default function AdminWorkflowsPage() {
                                   );
                                 }
 
+                                const trGroupIds = parseAllowedGroupIds(tr.allowedGroupIds);
+                                const trGroupNames = trGroupIds
+                                  .map((gid) => groups.find((g) => g.id === gid)?.nameAr)
+                                  .filter(Boolean);
+
                                 return (
                                   <div
                                     key={tr.id}
@@ -1659,7 +1833,17 @@ export default function AdminWorkflowsPage() {
                                       </div>
                                     </div>
 
-                                    <div className="flex items-center gap-1.5">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      {trGroupNames.length > 0 ? (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-bold">
+                                          <ShieldCheck className="w-3 h-3" />
+                                          صلاحية الإجراء: {trGroupNames.join("، ")}
+                                        </span>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200 text-slate-500 text-[10px] font-semibold">
+                                          صلاحية المرحلة
+                                        </span>
+                                      )}
                                       {tr.requiresComment && (
                                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold ml-1">
                                           <MessageSquareWarning className="w-3.5 h-3.5" />

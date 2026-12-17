@@ -118,6 +118,7 @@ model StageTransition {
   toStageCode     String
   toStageNameAr   String        @default("")
   requiresComment Boolean       @default(false)
+  allowedGroupIds String        @default("[]") // JSON array of EmployeeGroup.id; empty = inherits stage permissions
   isActive        Boolean       @default(true)
 }
 

@@ -23,6 +23,7 @@ export async function POST(
       transitionId,
       comment,
       actorName,
+      actorUsername,
       actorRole,
       updatedFormData,
       stageFormValues,
@@ -59,6 +60,33 @@ export async function POST(
       if (!transition) {
         return NextResponse.json({ error: "قاعدة الانتقال غير موجودة" }, { status: 404 });
       }
+
+      let allowedGroupIds: string[] = [];
+      try {
+        const parsed = JSON.parse(transition.allowedGroupIds || "[]");
+        if (Array.isArray(parsed)) allowedGroupIds = parsed;
+      } catch {
+        allowedGroupIds = [];
+      }
+      if (allowedGroupIds.length > 0 && actorUsername) {
+        const hasAccess = await prisma.groupMember.findFirst({
+          where: {
+            username: String(actorUsername),
+            isActive: true,
+            groupId: { in: allowedGroupIds },
+          },
+          select: { id: true },
+        });
+        if (!hasAccess) {
+          return NextResponse.json(
+            {
+              error: `عذراً، الإجراء "${transition.actionNameAr}" مقصور على مجموعات وظيفية محددة وليس لديك صلاحية تنفيذه.`,
+            },
+            { status: 403 }
+          );
+        }
+      }
+
       if (transition.requiresComment && (!comment || !String(comment).trim())) {
         return NextResponse.json(
           { error: `الإجراء "${transition.actionNameAr}" يتطلب كتابة تعليق للمستفيد.` },

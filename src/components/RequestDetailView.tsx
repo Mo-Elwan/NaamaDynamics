@@ -37,6 +37,7 @@ import { evaluateBusinessRules } from "@/lib/rules-engine";
 import { isForwardWorkflowStage } from "@/lib/workflow-utils";
 import { MapValueDisplay } from "@/components/MapValueDisplay";
 import { DynamicServiceApplyWizard } from "@/components/DynamicServiceApplyWizard";
+import { readAdminSession } from "./AdminAuthGate";
 
 const MapPickerField = dynamic(() => import("@/components/MapPickerField"), {
   ssr: false,
@@ -50,6 +51,18 @@ interface ActiveTransition {
   toStageCode: string;
   toStageNameAr: string;
   requiresComment: boolean;
+  allowedGroupIds?: string | string[];
+}
+
+function parseTransitionGroupIds(raw?: string | string[] | null): string[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
 interface StateMachineStage {
@@ -189,6 +202,7 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
           transitionId: transition?.id,
           comment: comment.trim() || undefined,
           actorName,
+          actorUsername: isAdmin ? readAdminSession()?.username : undefined,
           actorRole: currentStep?.assignedRole || "موظف المعالجة",
           updatedFormData: action === "RESUBMIT" ? editFormData : undefined,
           stageFormValues: action === "TRANSITION" ? stageFormValues : undefined,
@@ -775,25 +789,64 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
                   );
                 })()}
 
-                {reqData.activeTransitions && reqData.activeTransitions.length > 0 ? (
-                  <div className="flex flex-wrap items-center gap-3">
-                    {reqData.activeTransitions.map((tr) => (
-                      <button
-                        key={tr.id}
-                        disabled={busy}
-                        onClick={() => runAction("TRANSITION", tr)}
-                        className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
-                          TRANSITION_BTN_CLASS[tr.actionColor] || TRANSITION_BTN_CLASS.green
-                        }`}
-                      >
-                        <span>{tr.actionNameAr}</span>
-                        {tr.requiresComment && (
-                          <span className="text-[10px] opacity-85">(يتطلب تعليقاً)</span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
+                {reqData.activeTransitions && reqData.activeTransitions.length > 0 ? (() => {
+                  const currentUsername = isAdmin ? readAdminSession()?.username : undefined;
+                  const userGroupIds = currentUsername
+                    ? (reqData.employeeGroups || [])
+                        .filter((g) => g.members.some((m) => m.username === currentUsername))
+                        .map((g) => g.id)
+                    : [];
+
+                  const allowedTransitions = reqData.activeTransitions.filter((tr) => {
+                    const trAllowed = parseTransitionGroupIds(tr.allowedGroupIds);
+                    if (trAllowed.length === 0) return true; // inherits stage permission
+                    if (!currentUsername) return true;
+                    return userGroupIds.some((gid) => trAllowed.includes(gid));
+                  });
+
+                  const restrictedTransitions = reqData.activeTransitions.filter(
+                    (tr) => !allowedTransitions.some((a) => a.id === tr.id)
+                  );
+
+                  return (
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center gap-3">
+                        {allowedTransitions.map((tr) => (
+                          <button
+                            key={tr.id}
+                            disabled={busy}
+                            onClick={() => runAction("TRANSITION", tr)}
+                            className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
+                              TRANSITION_BTN_CLASS[tr.actionColor] || TRANSITION_BTN_CLASS.green
+                            }`}
+                          >
+                            <span>{tr.actionNameAr}</span>
+                            {tr.requiresComment && (
+                              <span className="text-[10px] opacity-85">(يتطلب تعليقاً)</span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                      {restrictedTransitions.length > 0 && (
+                        <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                          إجراءات مقيدة بصلاحية مجموعات محددة:{" "}
+                          {restrictedTransitions
+                            .map((tr) => {
+                              const gNames = parseTransitionGroupIds(tr.allowedGroupIds)
+                                .map(
+                                  (gid) =>
+                                    reqData.employeeGroups?.find((g) => g.id === gid)?.nameAr
+                                )
+                                .filter(Boolean)
+                                .join("، ");
+                              return `${tr.actionNameAr} (${gNames || "مجموعة مخصصة"})`;
+                            })
+                            .join(" • ")}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })() : (
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       disabled={busy}

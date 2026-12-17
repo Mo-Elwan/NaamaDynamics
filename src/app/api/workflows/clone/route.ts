@@ -78,6 +78,7 @@ export async function POST(request: NextRequest) {
             toStageCode: tr.toStageCode,
             toStageNameAr: tr.toStageNameAr,
             requiresComment: tr.requiresComment,
+            allowedGroupIds: tr.allowedGroupIds,
             isActive: tr.isActive,
           },
         });
