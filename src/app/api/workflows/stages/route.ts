@@ -88,6 +88,15 @@ export async function PUT(request: NextRequest) {
             : undefined,
       },
     });
+    if (body.nameAr) {
+      await prisma.stageTransition.updateMany({
+        where: {
+          toStageCode: updated.code,
+          fromStage: { workflowId: updated.workflowId },
+        },
+        data: { toStageNameAr: updated.nameAr },
+      });
+    }
     return NextResponse.json(updated);
   } catch (err) {
     console.error("PUT stage error:", err);
@@ -99,6 +108,15 @@ export async function DELETE(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
-  await prisma.workflowStage.delete({ where: { id } });
+  const existing = await prisma.workflowStage.findUnique({ where: { id } });
+  if (existing) {
+    await prisma.stageTransition.deleteMany({
+      where: {
+        toStageCode: existing.code,
+        fromStage: { workflowId: existing.workflowId },
+      },
+    });
+    await prisma.workflowStage.delete({ where: { id } });
+  }
   return NextResponse.json({ deleted: true });
 }

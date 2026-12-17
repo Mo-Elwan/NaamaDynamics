@@ -2,13 +2,16 @@
 
 import React, { useMemo, useState } from "react";
 import {
-  CheckCircle2,
+  Check,
   CreditCard,
-  PauseCircle,
-  PlayCircle,
+  FileText,
+  Flag,
+  Pause,
   RotateCcw,
-  UserCheck,
-  XCircle,
+  Search,
+  Settings,
+  Target,
+  X,
   Cpu,
 } from "lucide-react";
 import { isForwardWorkflowStage } from "@/lib/workflow-utils";
@@ -34,6 +37,7 @@ export interface FlowchartStage {
   isEnd: boolean;
   beneficiaryStatus?: string;
   transitions?: FlowchartTransition[];
+  actors?: Array<{ group?: { nameAr?: string } }>;
 }
 
 interface WorkflowVisualFlowchartProps {
@@ -42,9 +46,34 @@ interface WorkflowVisualFlowchartProps {
   onSelectStage: (stageId: string) => void;
 }
 
-function getStageVisualMeta(st: FlowchartStage) {
-  const code = st.code.toLowerCase();
+type StageThemeKind =
+  | "start"
+  | "processing_first"
+  | "processing"
+  | "wso2"
+  | "accepted"
+  | "return"
+  | "payment"
+  | "hold"
+  | "reject";
+
+function classifyStageTheme(
+  st: FlowchartStage,
+  lane: -1 | 0 | 1,
+  mainIdx: number
+): {
+  kind: StageThemeKind;
+  cardCls: string;
+  numBadgeCls: string;
+  topIconWrapCls?: string;
+  iconColorCls: string;
+  Icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+  subtitle: string;
+} {
+  const code = (st.code || "").toLowerCase();
   const name = st.nameAr || "";
+  const groupName = st.actors?.[0]?.group?.nameAr;
+
   if (
     st.beneficiaryStatus === "AWAITING_PAYMENT" ||
     code.includes("payment") ||
@@ -52,196 +81,228 @@ function getStageVisualMeta(st: FlowchartStage) {
     name.includes("دفع")
   ) {
     return {
-      cardCls: "bg-violet-50/90 border-violet-300 text-violet-950",
-      badgeCls: "bg-violet-600 text-white",
-      icon: CreditCard,
-      tag: "بانتظار الدفع",
+      kind: "payment",
+      cardCls: "bg-[#FAF8FF] border-[#C4B5FD]",
+      numBadgeCls: "bg-violet-600 text-white",
+      topIconWrapCls: "bg-violet-100 text-violet-700 border border-violet-200",
+      iconColorCls: "text-violet-700",
+      Icon: CreditCard,
+      subtitle: "سداد الرسوم",
     };
   }
+
   if (
     st.actorType === "BENEFICIARY" ||
+    st.beneficiaryStatus === "RETURNED_TO_BENEFICIARY" ||
     code.includes("return") ||
     name.includes("معاد") ||
     name.includes("إرجاع")
   ) {
     return {
-      cardCls: "bg-amber-50/95 border-amber-300 text-amber-950",
-      badgeCls: "bg-amber-500 text-white",
-      icon: RotateCcw,
-      tag: "إرجاع للمستفيد",
+      kind: "return",
+      cardCls: "bg-[#FFFDF4] border-[#FCD34D]",
+      numBadgeCls: "bg-[#F59E0B] text-white",
+      topIconWrapCls: "bg-[#FEF3C7] text-[#D97706] border border-amber-200",
+      iconColorCls: "text-[#D97706]",
+      Icon: RotateCcw,
+      subtitle: "للاستكمال",
     };
   }
+
   if (code.includes("reject") || name.includes("مرفوض") || name.includes("رفض")) {
     return {
-      cardCls: "bg-rose-50/95 border-rose-300 text-rose-950",
-      badgeCls: "bg-rose-600 text-white",
-      icon: XCircle,
-      tag: "رفض نهائي",
-    };
-  }
-  if (code.includes("hold") || name.includes("معلق")) {
-    return {
-      cardCls: "bg-slate-100 border-slate-300 text-slate-800",
-      badgeCls: "bg-slate-600 text-white",
-      icon: PauseCircle,
-      tag: "تعليق مؤقت",
-    };
-  }
-  if (st.isEnd) {
-    return {
-      cardCls: "bg-[#F0F7F4] border-[#1B8354]/60 text-[#146C43]",
-      badgeCls: "bg-[#1B8354] text-white",
-      icon: CheckCircle2,
-      tag: "نهاية المسار",
-    };
-  }
-  if (st.isStart) {
-    return {
-      cardCls: "bg-[#F0F7F4] border-[#1B8354]/70 text-slate-900",
-      badgeCls: "bg-[#1B8354] text-white",
-      icon: PlayCircle,
-      tag: "بداية المسار",
-    };
-  }
-  if (st.actorType === "WSO2") {
-    return {
-      cardCls: "bg-indigo-50/80 border-indigo-300 text-indigo-950",
-      badgeCls: "bg-indigo-600 text-white",
-      icon: Cpu,
-      tag: "تكامل آلي",
-    };
-  }
-  return {
-    cardCls: "bg-sky-50/80 border-sky-200 text-slate-900",
-    badgeCls: "bg-sky-600 text-white",
-    icon: UserCheck,
-    tag: "معالجة موظف",
-  };
-}
-
-type EdgeKind = "main" | "return" | "payment" | "reject" | "hold" | "back";
-
-function getEdgeStyle(
-  tr: FlowchartTransition,
-  fromRow: number,
-  toRow: number,
-  fromCol: number,
-  toCol: number,
-  toStage: FlowchartStage
-): {
-  kind: EdgeKind;
-  stroke: string;
-  markerId: string;
-  dashed: boolean;
-  pillCls: string;
-} {
-  const action = (tr.actionCode || "").toLowerCase();
-  const toCode = (toStage.code || "").toLowerCase();
-  const toName = toStage.nameAr || "";
-
-  if (
-    toStage.beneficiaryStatus === "AWAITING_PAYMENT" ||
-    action.includes("payment") ||
-    toCode.includes("payment") ||
-    toName.includes("سداد") ||
-    toName.includes("دفع")
-  ) {
-    return {
-      kind: "payment",
-      stroke: "#7c3aed",
-      markerId: "arrow-violet",
-      dashed: true,
-      pillCls: "bg-violet-50 border-violet-300 text-violet-800",
-    };
-  }
-
-  if (
-    tr.actionColor === "rose" ||
-    action.includes("reject") ||
-    toCode.includes("reject") ||
-    toName.includes("رفض") ||
-    toName.includes("مرفوض")
-  ) {
-    return {
       kind: "reject",
-      stroke: "#e11d48",
-      markerId: "arrow-rose",
-      dashed: true,
-      pillCls: "bg-rose-50 border-rose-300 text-rose-800",
+      cardCls: "bg-[#FFF5F5] border-[#FDA4AF]",
+      numBadgeCls: "bg-[#DC2626] text-white",
+      topIconWrapCls: "bg-[#FFE4E6] text-[#DC2626] border border-rose-200",
+      iconColorCls: "text-[#DC2626]",
+      Icon: X,
+      subtitle: groupName || "موظفو الإدارة",
     };
   }
 
-  if (
-    action.includes("hold") ||
-    toCode.includes("hold") ||
-    toName.includes("معلق")
-  ) {
+  if (code.includes("hold") || name.includes("معلق") || lane !== 0) {
     return {
       kind: "hold",
-      stroke: "#64748b",
-      markerId: "arrow-slate",
-      dashed: true,
-      pillCls: "bg-slate-100 border-slate-300 text-slate-700",
+      cardCls: "bg-[#FFFDF4] border-[#FCD34D]",
+      numBadgeCls: "bg-[#F59E0B] text-white",
+      topIconWrapCls: "bg-[#FEF3C7] text-[#D97706] border border-amber-200",
+      iconColorCls: "text-[#D97706]",
+      Icon: Pause,
+      subtitle: groupName || "موظفو الإدارة",
     };
   }
 
-  if (
-    tr.actionColor === "amber" ||
-    action.includes("return") ||
-    toStage.actorType === "BENEFICIARY" ||
-    toCode.includes("return") ||
-    toName.includes("معاد")
-  ) {
+  if (st.isStart) {
     return {
-      kind: "return",
-      stroke: "#d97706",
-      markerId: "arrow-amber",
-      dashed: true,
-      pillCls: "bg-amber-50 border-amber-300 text-amber-800",
+      kind: "start",
+      cardCls: "bg-[#F2FAF6] border-[#34D399]",
+      numBadgeCls: "bg-[#1B8354] text-white",
+      iconColorCls: "text-[#1B8354]",
+      Icon: FileText,
+      subtitle: groupName || "بانتظار المراجعة",
     };
   }
 
-  // Returning from a branch stage back to main path (e.g. resubmit or payment done)
-  if (fromRow === 1 && toRow === 0) {
+  if (st.isEnd) {
     return {
-      kind: "main",
-      stroke: "#0284c7",
-      markerId: "arrow-sky",
-      dashed: true,
-      pillCls: "bg-sky-50 border-sky-300 text-sky-800",
+      kind: "accepted",
+      cardCls: "bg-[#F2FAF6] border-[#86EFAC]",
+      numBadgeCls: "bg-[#1B8354] text-white",
+      iconColorCls: "text-[#1B8354]",
+      Icon: Check,
+      subtitle: groupName || "موظفو الإدارة",
     };
   }
 
-  // Moving backward on main path
-  if (fromRow === 0 && toRow === 0 && toCol < fromCol) {
+  if (st.actorType === "WSO2") {
     return {
-      kind: "back",
-      stroke: "#d97706",
-      markerId: "arrow-amber",
-      dashed: true,
-      pillCls: "bg-amber-50 border-amber-300 text-amber-800",
+      kind: "wso2",
+      cardCls: "bg-indigo-50/70 border-indigo-300",
+      numBadgeCls: "bg-indigo-600 text-white",
+      iconColorCls: "text-indigo-600",
+      Icon: Cpu,
+      subtitle: "تكامل آلي WSO2",
     };
   }
 
-  // Forward main path
   return {
-    kind: "main",
-    stroke: "#1B8354",
-    markerId: "arrow-emerald",
-    dashed: false,
-    pillCls: "bg-emerald-50 border-emerald-300 text-[#146C43]",
+    kind: mainIdx <= 1 ? "processing_first" : "processing",
+    cardCls: "bg-[#F4F8FD] border-[#93C5FD]",
+    numBadgeCls: "bg-[#0B6BCB] text-white",
+    iconColorCls: "text-[#0B6BCB]",
+    Icon: mainIdx <= 1 ? Search : Settings,
+    subtitle: groupName || "موظفو الإدارة",
   };
 }
 
-const NODE_W = 192;
-const NODE_H = 74;
-const COL_GAP = 86;
-const PAD_X = 36;
-const TOP_ARC_SPACE = 52;
-const ROW_0_Y = TOP_ARC_SPACE;
-const ROW_GAP = 108;
-const ROW_1_Y = ROW_0_Y + NODE_H + ROW_GAP;
-const BOTTOM_PAD = 42;
+/**
+ * Builds an SVG orthogonal polyline with smooth rounded 90-degree corners.
+ */
+function buildRoundedPolyline(
+  pts: Array<{ x: number; y: number }>,
+  radius = 10
+): string {
+  // Filter consecutive duplicate points
+  const clean: Array<{ x: number; y: number }> = [];
+  for (const p of pts) {
+    const prev = clean[clean.length - 1];
+    if (!prev || Math.hypot(p.x - prev.x, p.y - prev.y) > 0.5) {
+      clean.push(p);
+    }
+  }
+  if (clean.length === 0) return "";
+  if (clean.length === 1) return `M ${clean[0].x} ${clean[0].y}`;
+  if (clean.length === 2) {
+    return `M ${clean[0].x} ${clean[0].y} L ${clean[1].x} ${clean[1].y}`;
+  }
+
+  let d = `M ${clean[0].x} ${clean[0].y}`;
+  for (let i = 1; i < clean.length - 1; i++) {
+    const prev = clean[i - 1];
+    const curr = clean[i];
+    const next = clean[i + 1];
+
+    const v1x = curr.x - prev.x;
+    const v1y = curr.y - prev.y;
+    const len1 = Math.hypot(v1x, v1y);
+
+    const v2x = next.x - curr.x;
+    const v2y = next.y - curr.y;
+    const len2 = Math.hypot(v2x, v2y);
+
+    // Check if collinear
+    const cross = Math.abs(v1x * v2y - v1y * v2x);
+    if (len1 < 1 || len2 < 1 || cross < 0.01) {
+      d += ` L ${curr.x} ${curr.y}`;
+      continue;
+    }
+
+    const r = Math.min(radius, len1 / 2, len2 / 2);
+    const startCornerX = curr.x - (v1x / len1) * r;
+    const startCornerY = curr.y - (v1y / len1) * r;
+    const endCornerX = curr.x + (v2x / len2) * r;
+    const endCornerY = curr.y + (v2y / len2) * r;
+
+    d += ` L ${startCornerX} ${startCornerY} Q ${curr.x} ${curr.y} ${endCornerX} ${endCornerY}`;
+  }
+
+  const last = clean[clean.length - 1];
+  d += ` L ${last.x} ${last.y}`;
+  return d;
+}
+
+const NODE_W = 166;
+const NODE_H = 82;
+const COL_GAP = 90;
+const PITCH_X = NODE_W + COL_GAP;
+const LANE_GAP_Y = 92;
+const START_PILL_SIZE = 44;
+const START_GAP = 36;
+const END_BOX_W = 122;
+const END_BOX_H = 74;
+const END_GAP = 42;
+const CANVAS_PAD_X = 30;
+const CANVAS_PAD_TOP = 38;
+const CANVAS_PAD_BOTTOM = 26;
+
+function isUpperLoopCandidate(
+  st: FlowchartStage,
+  mainCodes: Set<string>
+): boolean {
+  const code = (st.code || "").toLowerCase();
+  const name = st.nameAr || "";
+  if (
+    st.actorType === "BENEFICIARY" ||
+    st.beneficiaryStatus === "RETURNED_TO_BENEFICIARY" ||
+    st.beneficiaryStatus === "AWAITING_PAYMENT" ||
+    /return|payment|معاد|إرجاع|استكمال|سداد|دفع/i.test(`${code} ${name}`)
+  ) {
+    return true;
+  }
+  if (
+    !st.isEnd &&
+    !/hold|reject|معلق|رفض|مرفوض/i.test(`${code} ${name}`) &&
+    (st.transitions || []).some(
+      (t) => t.isActive !== false && mainCodes.has(t.toStageCode)
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Resolves horizontal overlaps for cards in the same lane (sorted right-to-left).
+ */
+function resolveHorizontalOverlaps(
+  items: Array<{ id: string; desiredX: number }>,
+  minDistance: number
+): Map<string, number> {
+  const result = new Map<string, number>();
+  if (items.length === 0) return result;
+
+  const ordered = [...items].sort((a, b) => b.desiredX - a.desiredX);
+  const xs = ordered.map((it) => it.desiredX);
+
+  // Push leftwards if too close
+  for (let i = 1; i < xs.length; i++) {
+    if (xs[i - 1] - xs[i] < minDistance) {
+      xs[i] = xs[i - 1] - minDistance;
+    }
+  }
+
+  // Re-center group slightly towards original mean
+  const origMean =
+    ordered.reduce((acc, it) => acc + it.desiredX, 0) / ordered.length;
+  const newMean = xs.reduce((acc, v) => acc + v, 0) / xs.length;
+  const delta = origMean - newMean;
+
+  ordered.forEach((it, idx) => {
+    result.set(it.id, xs[idx] + delta);
+  });
+  return result;
+}
 
 export function WorkflowVisualFlowchart({
   stages,
@@ -249,227 +310,550 @@ export function WorkflowVisualFlowchart({
   onSelectStage,
 }: WorkflowVisualFlowchartProps) {
   const [hoveredStageId, setHoveredStageId] = useState<string | null>(null);
-  const focusStageId = hoveredStageId || selectedStageId;
+  const activeFocusId = hoveredStageId;
 
-  const layout = useMemo(() => {
+  const graph = useMemo(() => {
     const sorted = [...stages].sort((a, b) => a.order - b.order);
-    const forwardStages = sorted.filter((st) => isForwardWorkflowStage(st));
-    const branchStages = sorted.filter((st) => !isForwardWorkflowStage(st));
+    let mainStages = sorted.filter((st) => isForwardWorkflowStage(st));
+    if (mainStages.length === 0 && sorted.length > 0) {
+      mainStages = [sorted[0]];
+    }
+
+    const mainIds = new Set(mainStages.map((s) => s.id));
+    const mainCodes = new Set(mainStages.map((s) => s.code));
+
+    const branchStages = sorted.filter((s) => !mainIds.has(s.id));
+    const upperStages = branchStages.filter((s) =>
+      isUpperLoopCandidate(s, mainCodes)
+    );
+    const upperIds = new Set(upperStages.map((s) => s.id));
+    const lowerStages = branchStages.filter((s) => !upperIds.has(s.id));
 
     const stageByCode = new Map<string, FlowchartStage>();
-    for (const st of sorted) {
-      stageByCode.set(st.code, st);
-    }
+    sorted.forEach((s) => stageByCode.set(s.code, s));
 
-    // Assign column indices to forward stages (0 = rightmost in RTL)
-    const forwardColById = new Map<string, number>();
-    forwardStages.forEach((st, idx) => {
-      forwardColById.set(st.id, idx);
+    // Relative X coordinates before shifting:
+    // Main spine col 0 (rightmost) -> (M - 1) * PITCH_X, col (M - 1) (leftmost) -> 0
+    const M = mainStages.length;
+    const relMainX = new Map<string, number>();
+    const mainColById = new Map<string, number>();
+    mainStages.forEach((st, col) => {
+      relMainX.set(st.id, (M - 1 - col) * PITCH_X);
+      mainColById.set(st.id, col);
     });
 
-    // Determine preferred column for each branch stage based on incoming forward stage
-    const branchPreferredCol = new Map<string, number>();
-    for (const br of branchStages) {
-      let bestCol = 0;
-      let found = false;
-      for (const fw of forwardStages) {
-        const hasEdge = (fw.transitions || []).some(
-          (t) => t.isActive !== false && t.toStageCode === br.code
-        );
-        if (hasEdge) {
-          bestCol = forwardColById.get(fw.id) ?? 0;
-          found = true;
-          break;
-        }
+    // Desired X for Upper Lane stages: align above innermost incoming main stage (or average connected main stage)
+    const upperDesired = upperStages.map((ust) => {
+      const incomingMain = mainStages.filter((ms) =>
+        (ms.transitions || []).some(
+          (t) => t.isActive !== false && t.toStageCode === ust.code
+        )
+      );
+      if (incomingMain.length > 0) {
+        // Innermost incoming (largest col index) gives clean vertical arrow from inner stage + 90° elbow from earlier stages
+        const anchor = incomingMain[incomingMain.length - 1];
+        return { id: ust.id, desiredX: relMainX.get(anchor.id) ?? 0 };
       }
-      if (!found) {
-        bestCol = branchStages.indexOf(br);
+      const outgoingMain = (ust.transitions || [])
+        .filter((t) => t.isActive !== false && mainCodes.has(t.toStageCode))
+        .map((t) => stageByCode.get(t.toStageCode))
+        .filter((s): s is FlowchartStage => Boolean(s));
+      if (outgoingMain.length > 0) {
+        const avg =
+          outgoingMain.reduce(
+            (sum, s) => sum + (relMainX.get(s.id) ?? 0),
+            0
+          ) / outgoingMain.length;
+        return { id: ust.id, desiredX: avg };
       }
-      branchPreferredCol.set(br.id, bestCol);
+      return { id: ust.id, desiredX: ((M - 1) * PITCH_X) / 2 };
+    });
+    const relUpperX = resolveHorizontalOverlaps(upperDesired, NODE_W + 44);
+
+    // Desired X for Lower Lane stages: group by anchor source X and spread symmetrically if multiple share the same parent
+    const lowerRawAnchors = lowerStages.map((lst) => {
+      const incomingSources = sorted.filter((src) =>
+        (src.transitions || []).some(
+          (t) => t.isActive !== false && t.toStageCode === lst.code
+        )
+      );
+      const mainSources = incomingSources.filter((s) => mainIds.has(s.id));
+      if (mainSources.length > 0) {
+        // Use the innermost main source (or average if spread)
+        const anchor = mainSources[mainSources.length - 1];
+        return {
+          stage: lst,
+          anchorKey: anchor.id,
+          anchorX: relMainX.get(anchor.id) ?? 0,
+        };
+      }
+      return {
+        stage: lst,
+        anchorKey: "__default__",
+        anchorX: ((M - 1) * PITCH_X) / 2,
+      };
+    });
+
+    const groupedByAnchor = new Map<string, typeof lowerRawAnchors>();
+    for (const item of lowerRawAnchors) {
+      const list = groupedByAnchor.get(item.anchorKey) || [];
+      list.push(item);
+      groupedByAnchor.set(item.anchorKey, list);
     }
 
-    // Sort branch stages by preferred col so they line up cleanly under their source stage
-    const orderedBranches = [...branchStages].sort(
-      (a, b) =>
-        (branchPreferredCol.get(a.id) ?? 0) -
-        (branchPreferredCol.get(b.id) ?? 0)
+    const lowerDesired: Array<{ id: string; desiredX: number }> = [];
+    const LOWER_SPREAD = NODE_W + 34;
+    for (const group of groupedByAnchor.values()) {
+      const count = group.length;
+      group.forEach((item, idx) => {
+        // idx 0 on right (+), idx count-1 on left (-) for RTL natural order
+        const offset = ((count - 1) / 2 - idx) * LOWER_SPREAD;
+        lowerDesired.push({
+          id: item.stage.id,
+          desiredX: item.anchorX + offset,
+        });
+      });
+    }
+    const relLowerX = resolveHorizontalOverlaps(lowerDesired, LOWER_SPREAD);
+
+    // Vertical Y coordinates for lanes
+    const hasUpper = upperStages.length > 0;
+    const hasLower = lowerStages.length > 0;
+    const upperY = CANVAS_PAD_TOP;
+    const mainY = hasUpper ? upperY + NODE_H + LANE_GAP_Y : CANVAS_PAD_TOP + 12;
+    const lowerY = mainY + NODE_H + LANE_GAP_Y;
+
+    // Bookends (Start pill on right of first main stage; End box on left of last main stage if workflow has an end stage on main spine)
+    const firstMain = mainStages[0];
+    const lastMain = mainStages[mainStages.length - 1];
+    const showEndBookend = Boolean(lastMain?.isEnd);
+
+    const relStartX =
+      (relMainX.get(firstMain.id) ?? 0) + NODE_W + START_GAP;
+    const relEndX = (relMainX.get(lastMain.id) ?? 0) - END_GAP - END_BOX_W;
+
+    // Compute min & max relative X across all elements to normalize into positive canvas coordinates
+    const allLefts: number[] = [];
+    const allRights: number[] = [];
+
+    mainStages.forEach((s) => {
+      const x = relMainX.get(s.id) ?? 0;
+      allLefts.push(x);
+      allRights.push(x + NODE_W);
+    });
+    upperStages.forEach((s) => {
+      const x = relUpperX.get(s.id) ?? 0;
+      allLefts.push(x - 24);
+      allRights.push(x + NODE_W + 24);
+    });
+    lowerStages.forEach((s) => {
+      const x = relLowerX.get(s.id) ?? 0;
+      allLefts.push(x - 24);
+      allRights.push(x + NODE_W + 24);
+    });
+    allRights.push(relStartX + START_PILL_SIZE);
+    if (showEndBookend) {
+      allLefts.push(relEndX);
+    }
+
+    const minRelX = Math.min(...allLefts);
+    const maxRelX = Math.max(...allRights);
+    const shiftX = CANVAS_PAD_X - minRelX;
+    const canvasW = Math.ceil(maxRelX - minRelX + CANVAS_PAD_X * 2);
+    const canvasH = Math.ceil(
+      (hasLower ? lowerY + NODE_H : mainY + NODE_H) + CANVAS_PAD_BOTTOM
     );
 
-    const usedBranchCols = new Set<number>();
-    const branchColById = new Map<string, number>();
-    for (const br of orderedBranches) {
-      let col = branchPreferredCol.get(br.id) ?? 0;
-      while (usedBranchCols.has(col)) {
-        col += 1;
-      }
-      usedBranchCols.add(col);
-      branchColById.set(br.id, col);
+    interface PositionedNode {
+      stage: FlowchartStage;
+      x: number;
+      y: number;
+      lane: -1 | 0 | 1;
+      mainIdx: number;
     }
 
-    const maxBranchCol =
-      orderedBranches.length > 0
-        ? Math.max(...Array.from(branchColById.values()))
-        : -1;
-    const totalCols = Math.max(forwardStages.length, maxBranchCol + 1, 1);
-    const canvasW =
-      PAD_X * 2 + totalCols * NODE_W + Math.max(0, totalCols - 1) * COL_GAP;
-    const canvasH =
-      branchStages.length > 0
-        ? ROW_1_Y + NODE_H + BOTTOM_PAD
-        : ROW_0_Y + NODE_H + BOTTOM_PAD;
-
-    const posById = new Map<
-      string,
-      { x: number; y: number; row: number; col: number; stage: FlowchartStage }
-    >();
-
-    // RTL X coordinate: col 0 is on the rightmost side
-    const colToX = (col: number) =>
-      canvasW - PAD_X - NODE_W - col * (NODE_W + COL_GAP);
-
-    forwardStages.forEach((st, idx) => {
-      posById.set(st.id, {
-        x: colToX(idx),
-        y: ROW_0_Y,
-        row: 0,
-        col: idx,
-        stage: st,
+    const posById = new Map<string, PositionedNode>();
+    mainStages.forEach((stage, idx) => {
+      posById.set(stage.id, {
+        stage,
+        x: (relMainX.get(stage.id) ?? 0) + shiftX,
+        y: mainY,
+        lane: 0,
+        mainIdx: idx,
+      });
+    });
+    upperStages.forEach((stage) => {
+      posById.set(stage.id, {
+        stage,
+        x: (relUpperX.get(stage.id) ?? 0) + shiftX,
+        y: upperY,
+        lane: -1,
+        mainIdx: -1,
+      });
+    });
+    lowerStages.forEach((stage) => {
+      posById.set(stage.id, {
+        stage,
+        x: (relLowerX.get(stage.id) ?? 0) + shiftX,
+        y: lowerY,
+        lane: 1,
+        mainIdx: -1,
       });
     });
 
-    orderedBranches.forEach((st) => {
-      const col = branchColById.get(st.id) ?? 0;
-      posById.set(st.id, {
-        x: colToX(col),
-        y: ROW_1_Y,
-        row: 1,
-        col,
-        stage: st,
-      });
-    });
+    const startBookend = {
+      x: relStartX + shiftX,
+      y: mainY + (NODE_H - START_PILL_SIZE) / 2,
+      targetX: (posById.get(firstMain.id)?.x ?? 0) + NODE_W + 5,
+      centerY: mainY + NODE_H / 2,
+    };
 
-    // Build all directed edges from actual transitions
-    interface BuiltEdge {
-      id: string;
-      fromId: string;
-      toId: string;
-      label: string;
-      path: string;
-      labelX: number;
-      labelY: number;
-      stroke: string;
-      markerId: string;
-      dashed: boolean;
-      pillCls: string;
-      isMainForward: boolean;
+    const endBookend = showEndBookend
+      ? {
+          x: relEndX + shiftX,
+          y: mainY + (NODE_H - END_BOX_H) / 2,
+          fromX: posById.get(lastMain.id)?.x ?? 0,
+          targetX: relEndX + shiftX + END_BOX_W + 5,
+          centerY: mainY + NODE_H / 2,
+        }
+      : null;
+
+    // Group active transitions by directed pair (fromStageId -> toStageId) so duplicate actions merge labels cleanly
+    interface PairEdgeInput {
+      key: string;
+      fromPos: PositionedNode;
+      toPos: PositionedNode;
+      labels: string[];
+      transitions: FlowchartTransition[];
     }
-
-    const edges: BuiltEdge[] = [];
-    const pairCounts = new Map<string, number>();
+    const pairMap = new Map<string, PairEdgeInput>();
 
     for (const fromStage of sorted) {
       const fromPos = posById.get(fromStage.id);
       if (!fromPos) continue;
-      const activeTransitions = (fromStage.transitions || []).filter(
-        (t) => t.isActive !== false
-      );
-
-      for (const tr of activeTransitions) {
+      for (const tr of fromStage.transitions || []) {
+        if (tr.isActive === false) continue;
         const toStage = stageByCode.get(tr.toStageCode);
         if (!toStage || toStage.id === fromStage.id) continue;
         const toPos = posById.get(toStage.id);
         if (!toPos) continue;
 
-        const pairKey = `${fromStage.id}->${toStage.id}`;
-        const dupIdx = pairCounts.get(pairKey) ?? 0;
-        pairCounts.set(pairKey, dupIdx + 1);
-        const dupOffset = dupIdx * 18;
-
-        const style = getEdgeStyle(
-          tr,
-          fromPos.row,
-          toPos.row,
-          fromPos.col,
-          toPos.col,
-          toStage
-        );
-
-        let path = "";
-        let labelX = 0;
-        let labelY = 0;
-        let isMainForward = false;
-
-        if (fromPos.row === 0 && toPos.row === 0) {
-          if (toPos.col === fromPos.col + 1 && dupIdx === 0) {
-            // Direct adjacent step on main path (Right -> Left)
-            const sx = fromPos.x;
-            const sy = fromPos.y + NODE_H / 2;
-            const ex = toPos.x + NODE_W + 6;
-            const ey = toPos.y + NODE_H / 2;
-            path = `M ${sx} ${sy} L ${ex} ${ey}`;
-            labelX = (sx + ex) / 2;
-            labelY = sy - 16;
-            isMainForward = true;
-          } else {
-            // Skip-stage forward or backward curve above Row 0
-            const sx = fromPos.x + NODE_W / 2 + dupOffset;
-            const sy = fromPos.y;
-            const ex = toPos.x + NODE_W / 2 + dupOffset;
-            const ey = toPos.y - 6;
-            const span = Math.abs(toPos.col - fromPos.col);
-            const arcY = Math.max(10, ROW_0_Y - 26 - span * 8 - dupOffset);
-            path = `M ${sx} ${sy} C ${sx} ${arcY}, ${ex} ${arcY}, ${ex} ${ey}`;
-            labelX = (sx + ex) / 2;
-            labelY = arcY + 4;
-            isMainForward = toPos.col > fromPos.col;
+        const key = `${fromStage.id}->${toStage.id}`;
+        const existing = pairMap.get(key);
+        const lbl = (tr.actionNameAr || tr.actionCode || "").trim();
+        if (existing) {
+          if (lbl && !existing.labels.includes(lbl)) {
+            existing.labels.push(lbl);
           }
-        } else if (fromPos.row === 0 && toPos.row === 1) {
-          // Branching down from Main Path -> Alternative Path
-          const sx = fromPos.x + NODE_W / 2 - 14 - dupOffset;
-          const sy = fromPos.y + NODE_H;
-          const ex = toPos.x + NODE_W / 2 - 14 - dupOffset;
-          const ey = toPos.y - 6;
-          const midY = (sy + ey) / 2;
-          path = `M ${sx} ${sy} C ${sx} ${midY}, ${ex} ${midY}, ${ex} ${ey}`;
-          labelX = (sx + ex) / 2 - (fromPos.col === toPos.col ? 26 : 0);
-          labelY = midY - 4;
-        } else if (fromPos.row === 1 && toPos.row === 0) {
-          // Returning up from Alternative Path -> Main Path
-          const sx = fromPos.x + NODE_W / 2 + 18 + dupOffset;
-          const sy = fromPos.y;
-          const ex = toPos.x + NODE_W / 2 + 18 + dupOffset;
-          const ey = toPos.y + NODE_H + 6;
-          const midY = (sy + ey) / 2;
-          path = `M ${sx} ${sy} C ${sx} ${midY}, ${ex} ${midY}, ${ex} ${ey}`;
-          labelX = (sx + ex) / 2 + (fromPos.col === toPos.col ? 30 : 0);
-          labelY = midY + 12;
+          existing.transitions.push(tr);
         } else {
-          // Branch -> Branch (curve below Row 1)
-          const sx = fromPos.x + NODE_W / 2;
-          const sy = fromPos.y + NODE_H;
-          const ex = toPos.x + NODE_W / 2;
-          const ey = toPos.y + NODE_H + 6;
-          const arcY = ROW_1_Y + NODE_H + 34 + dupOffset;
-          path = `M ${sx} ${sy} C ${sx} ${arcY}, ${ex} ${arcY}, ${ex} ${ey}`;
-          labelX = (sx + ex) / 2;
-          labelY = arcY - 6;
+          pairMap.set(key, {
+            key,
+            fromPos,
+            toPos,
+            labels: lbl ? [lbl] : [],
+            transitions: [tr],
+          });
         }
-
-        edges.push({
-          id: tr.id,
-          fromId: fromStage.id,
-          toId: toStage.id,
-          label: tr.actionNameAr || tr.actionCode,
-          path,
-          labelX,
-          labelY,
-          stroke: style.stroke,
-          markerId: style.markerId,
-          dashed: style.dashed,
-          pillCls: style.pillCls,
-          isMainForward,
-        });
       }
+    }
+
+    // Pre-compute downward port distributions for Main Spine nodes with multiple lower branches
+    const downTargetsByFrom = new Map<string, PairEdgeInput[]>();
+    const rightInToUpper = new Map<string, PairEdgeInput[]>();
+    const leftOutFromUpper = new Map<string, PairEdgeInput[]>();
+
+    for (const pair of pairMap.values()) {
+      if (pair.fromPos.lane === 0 && pair.toPos.lane === 1) {
+        const arr = downTargetsByFrom.get(pair.fromPos.stage.id) || [];
+        arr.push(pair);
+        downTargetsByFrom.set(pair.fromPos.stage.id, arr);
+      }
+      if (
+        pair.fromPos.lane === 0 &&
+        pair.toPos.lane === -1 &&
+        pair.fromPos.x > pair.toPos.x + 28
+      ) {
+        const arr = rightInToUpper.get(pair.toPos.stage.id) || [];
+        arr.push(pair);
+        rightInToUpper.set(pair.toPos.stage.id, arr);
+      }
+      if (
+        pair.fromPos.lane === -1 &&
+        pair.toPos.lane === 0 &&
+        pair.toPos.x < pair.fromPos.x - 28
+      ) {
+        const arr = leftOutFromUpper.get(pair.fromPos.stage.id) || [];
+        arr.push(pair);
+        leftOutFromUpper.set(pair.fromPos.stage.id, arr);
+      }
+    }
+
+    for (const arr of downTargetsByFrom.values()) {
+      arr.sort((a, b) => a.toPos.x - b.toPos.x); // left-to-right so ports never cross!
+    }
+    for (const arr of rightInToUpper.values()) {
+      arr.sort((a, b) => a.fromPos.x - b.fromPos.x);
+    }
+    for (const arr of leftOutFromUpper.values()) {
+      arr.sort((a, b) => b.toPos.x - a.toPos.x);
+    }
+
+    interface RenderedEdge {
+      id: string;
+      fromId: string;
+      toId: string;
+      path: string;
+      dashed: boolean;
+      isMainAdjacent: boolean;
+      accentColor: string;
+      label: string;
+      labelX: number;
+      labelY: number;
+      labelAlign: "center" | "left" | "right";
+    }
+
+    const edges: RenderedEdge[] = [];
+    let skipTrackCounter = 0;
+
+    for (const pair of pairMap.values()) {
+      const { fromPos, toPos, labels, key } = pair;
+      const fromCenterX = fromPos.x + NODE_W / 2;
+      const fromCenterY = fromPos.y + NODE_H / 2;
+      const toCenterX = toPos.x + NODE_W / 2;
+      const toCenterY = toPos.y + NODE_H / 2;
+      const combinedLabel = labels.join(" / ");
+      const hasReversePair = pairMap.has(
+        `${toPos.stage.id}->${fromPos.stage.id}`
+      );
+
+      let pts: Array<{ x: number; y: number }> = [];
+      let dashed = true;
+      let isMainAdjacent = false;
+      let accentColor = "#475569";
+      let labelX = (fromCenterX + toCenterX) / 2;
+      let labelY = (fromCenterY + toCenterY) / 2;
+      let labelAlign: "center" | "left" | "right" = "center";
+
+      const fromCol = mainColById.get(fromPos.stage.id) ?? -1;
+      const toCol = mainColById.get(toPos.stage.id) ?? -1;
+
+      if (fromPos.lane === 0 && toPos.lane === 0) {
+        if (toCol === fromCol + 1) {
+          // Clean horizontal main-spine arrow (Right -> Left)
+          const sx = fromPos.x - 1;
+          const ex = toPos.x + NODE_W + 6;
+          pts = [
+            { x: sx, y: fromCenterY },
+            { x: ex, y: toCenterY },
+          ];
+          dashed = false;
+          isMainAdjacent = true;
+          accentColor = "#1B8354";
+          labelX = (sx + ex) / 2;
+          labelY = fromCenterY - 13;
+        } else {
+          // Non-adjacent main-spine arrow (skip forward or step backward)
+          skipTrackCounter += 1;
+          const goingForward = toCol > fromCol;
+          const trackY = goingForward
+            ? fromPos.y + NODE_H + 18 + (skipTrackCounter % 2) * 14
+            : fromPos.y - 24 - (skipTrackCounter % 2) * 14;
+          const sx = fromCenterX + (goingForward ? -16 : 16);
+          const sy = goingForward ? fromPos.y + NODE_H + 2 : fromPos.y - 16;
+          const ex = toCenterX + (goingForward ? 16 : -16);
+          const ey = goingForward ? toPos.y + NODE_H + 6 : toPos.y - 16;
+          pts = [
+            { x: sx, y: sy },
+            { x: sx, y: trackY },
+            { x: ex, y: trackY },
+            { x: ex, y: ey },
+          ];
+          dashed = !goingForward;
+          accentColor = goingForward ? "#0B6BCB" : "#D97706";
+          labelX = (sx + ex) / 2;
+          labelY = goingForward ? trackY + 11 : trackY - 10;
+        }
+      } else if (fromPos.lane === 0 && toPos.lane === -1) {
+        // Main Spine -> Upper Lane (e.g. Return to Beneficiary / Send to Payment)
+        accentColor = "#D97706";
+        if (Math.abs(fromCenterX - toCenterX) <= 28) {
+          const x = hasReversePair ? toCenterX - 20 : toCenterX;
+          const sy = fromPos.y - 16;
+          const ey = toPos.y + NODE_H + 6;
+          pts = [
+            { x, y: sy },
+            { x, y: ey },
+          ];
+          labelX = x - 8;
+          labelY = (sy + ey) / 2;
+          labelAlign = "right";
+        } else if (fromCenterX > toCenterX + 28) {
+          // Main card is to the RIGHT of Upper card: go UP then turn LEFT into Upper card's right edge
+          const siblings = rightInToUpper.get(toPos.stage.id) || [];
+          const sIdx = Math.max(0, siblings.indexOf(pair));
+          const portY =
+            toPos.y +
+            NODE_H / 2 +
+            (siblings.length > 1 ? 8 + sIdx * 14 : 6);
+          const sx = fromCenterX - 10;
+          const sy = fromPos.y - 16;
+          const ex = toPos.x + NODE_W + 6;
+          pts = [
+            { x: sx, y: sy },
+            { x: sx, y: portY },
+            { x: ex, y: portY },
+          ];
+          labelX = sx + 8;
+          labelY = (sy + portY) / 2 + 4;
+          labelAlign = "left";
+        } else {
+          // Main card is to the LEFT of Upper card: go UP then RIGHT into Upper card's bottom
+          const sx = fromCenterX + 10;
+          const sy = fromPos.y - 16;
+          const elbowY = toPos.y + NODE_H + 26;
+          const ex = toCenterX + 14;
+          const ey = toPos.y + NODE_H + 6;
+          pts = [
+            { x: sx, y: sy },
+            { x: sx, y: elbowY },
+            { x: ex, y: elbowY },
+            { x: ex, y: ey },
+          ];
+          labelX = (sx + ex) / 2;
+          labelY = elbowY - 10;
+        }
+      } else if (fromPos.lane === -1 && toPos.lane === 0) {
+        // Upper Lane -> Main Spine (e.g. Resubmit / Payment Completed)
+        accentColor = "#0B6BCB";
+        if (Math.abs(toCenterX - fromCenterX) <= 28) {
+          const x = hasReversePair ? fromCenterX + 20 : fromCenterX;
+          const sy = fromPos.y + NODE_H + 2;
+          const ey = toPos.y - 18;
+          pts = [
+            { x, y: sy },
+            { x, y: ey },
+          ];
+          labelX = x + 8;
+          labelY = (sy + ey) / 2;
+          labelAlign = "left";
+        } else if (toCenterX < fromCenterX - 28) {
+          // Target Main card is to the LEFT of Upper card: exit LEFT edge horizontally, turn 90° DOWN into Target Main top
+          const siblings = leftOutFromUpper.get(fromPos.stage.id) || [];
+          const sIdx = Math.max(0, siblings.indexOf(pair));
+          const portY = fromPos.y + NODE_H / 2 - sIdx * 14;
+          const sx = fromPos.x - 1;
+          const ex = toCenterX;
+          const ey = toPos.y - 18;
+          pts = [
+            { x: sx, y: portY },
+            { x: ex, y: portY },
+            { x: ex, y: ey },
+          ];
+          labelX = (sx + ex) / 2;
+          labelY = portY - 11;
+        } else {
+          // Target Main card is to the RIGHT of Upper card: exit upper-right port (above any incoming right-side lines!) and drop into Target Main top-right
+          const portY = fromPos.y + 18;
+          const sx = fromPos.x + NODE_W + 1;
+          const ex = toCenterX + 24;
+          const ey = toPos.y - 16;
+          pts = [
+            { x: sx, y: portY },
+            { x: ex, y: portY },
+            { x: ex, y: ey },
+          ];
+          labelX = (sx + ex) / 2;
+          labelY = portY - 11;
+        }
+      } else if (fromPos.lane === 0 && toPos.lane === 1) {
+        // Main Spine -> Lower Lane (e.g. Hold / Reject)
+        const toCode = (toPos.stage.code || "").toLowerCase();
+        const isReject =
+          toCode.includes("reject") ||
+          (toPos.stage.nameAr || "").includes("رفض") ||
+          (toPos.stage.nameAr || "").includes("مرفوض");
+        accentColor = isReject ? "#DC2626" : "#D97706";
+
+        const siblings = downTargetsByFrom.get(fromPos.stage.id) || [pair];
+        const sIdx = Math.max(0, siblings.indexOf(pair));
+        const portSpread = 42;
+        const exitX =
+          siblings.length === 1
+            ? fromCenterX
+            : fromCenterX +
+              (sIdx - (siblings.length - 1) / 2) * portSpread;
+        const sy = fromPos.y + NODE_H + 2;
+        const ey = toPos.y - 20;
+
+        if (Math.abs(exitX - toCenterX) <= 16) {
+          pts = [
+            { x: toCenterX, y: sy },
+            { x: toCenterX, y: ey },
+          ];
+          labelX = toCenterX + 8;
+          labelY = (sy + ey) / 2;
+          labelAlign = "left";
+        } else {
+          const midY = sy + 28 + (sIdx % 2) * 10;
+          pts = [
+            { x: exitX, y: sy },
+            { x: exitX, y: midY },
+            { x: toCenterX, y: midY },
+            { x: toCenterX, y: ey },
+          ];
+          const goingLeft = toCenterX < exitX;
+          labelX = goingLeft ? toCenterX - 8 : toCenterX + 8;
+          labelY = (midY + ey) / 2;
+          labelAlign = goingLeft ? "right" : "left";
+        }
+      } else if (fromPos.lane === 1 && toPos.lane === 0) {
+        // Lower Lane -> Main Spine (e.g. Resume from Hold)
+        accentColor = "#0B6BCB";
+        const sx = fromCenterX + 32;
+        const sy = fromPos.y - 16;
+        const ey = toPos.y + NODE_H + 6;
+        const ex = toCenterX + 26;
+        const midY = (sy + ey) / 2;
+        pts = [
+          { x: sx, y: sy },
+          { x: sx, y: midY },
+          { x: ex, y: midY },
+          { x: ex, y: ey },
+        ];
+        labelX = sx + 8;
+        labelY = (sy + midY) / 2;
+        labelAlign = "left";
+      } else {
+        // Branch <-> Branch
+        accentColor = "#64748B";
+        const goingLeft = toCenterX < fromCenterX;
+        const sx = goingLeft ? fromPos.x - 1 : fromPos.x + NODE_W + 1;
+        const ex = goingLeft ? toPos.x + NODE_W + 6 : toPos.x - 6;
+        const midX = (sx + ex) / 2;
+        pts = [
+          { x: sx, y: fromCenterY },
+          { x: midX, y: fromCenterY },
+          { x: midX, y: toCenterY },
+          { x: ex, y: toCenterY },
+        ];
+        labelX = midX;
+        labelY = (fromCenterY + toCenterY) / 2 - 11;
+      }
+
+      edges.push({
+        id: key,
+        fromId: fromPos.stage.id,
+        toId: toPos.stage.id,
+        path: buildRoundedPolyline(pts, 11),
+        dashed,
+        isMainAdjacent,
+        accentColor,
+        label: combinedLabel,
+        labelX,
+        labelY,
+        labelAlign,
+      });
     }
 
     return {
@@ -477,78 +861,65 @@ export function WorkflowVisualFlowchart({
       canvasH,
       nodes: Array.from(posById.values()),
       edges,
-      hasBranches: branchStages.length > 0,
+      startBookend,
+      endBookend,
     };
   }, [stages]);
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-      {/* Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] border-b border-slate-100 pb-2.5">
-        <span className="font-bold text-slate-700">
-          المخطط التفاعلي لمسار العمل (اضغط على أي مرحلة لعرض مساراتها وتحريرها):
-        </span>
-        <div className="flex flex-wrap items-center gap-3.5 text-slate-600">
+    <div className="bg-white rounded-2xl border border-slate-200/90 px-5 py-4 space-y-2 shadow-2xs">
+      {/* Simple Clean Legend (matching reference design) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] pb-2 border-b border-slate-100">
+        <div className="flex flex-wrap items-center gap-4 text-slate-600 font-semibold">
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-5 h-0.5 bg-[#1B8354] inline-block" />
-            المسار الأساسي
+            <span className="w-2.5 h-2.5 rounded-full bg-[#1B8354]" />
+            مسار رئيسي
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-5 border-t-2 border-dashed border-amber-600 inline-block" />
-            إرجاع / مسار بديل
+            <span className="w-4 border-t-[1.75px] border-dashed border-slate-500 inline-block" />
+            تحتاج استكمال
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-5 border-t-2 border-dashed border-violet-600 inline-block" />
-            سداد رسوم
+            <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B]" />
+            مراجعة واستكمال
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-5 border-t-2 border-dashed border-sky-600 inline-block" />
-            عودة للمسار
+            <span className="w-2.5 h-2.5 rounded-full bg-[#0B6BCB]" />
+            معالجة موظف
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-5 border-t-2 border-dashed border-rose-600 inline-block" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#16A34A]" />
+            قبول
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#DC2626]" />
             رفض
           </span>
         </div>
+        <span className="text-[11px] text-slate-400 font-medium">
+          اضغط على أي مرحلة لتعديلها مباشرة — يتحدث المخطط تلقائياً مع الإضافة والتعديل
+        </span>
       </div>
 
-      {/* Directed Graph Canvas */}
-      <div className="overflow-x-auto pb-1" dir="ltr">
+      {/* Scrollable Diagram Viewport */}
+      <div className="overflow-x-auto py-1" dir="ltr">
         <div
           className="relative mx-auto select-none"
-          style={{ width: layout.canvasW, height: layout.canvasH }}
+          style={{ width: graph.canvasW, height: graph.canvasH }}
         >
-          {/* Row Band Labels */}
-          <div
-            dir="rtl"
-            className="absolute right-2 top-1 text-[10px] font-extrabold text-[#1B8354] bg-emerald-50/80 border border-emerald-200 px-2 py-0.5 rounded-md"
-          >
-            المسار الأساسي
-          </div>
-          {layout.hasBranches && (
-            <div
-              dir="rtl"
-              style={{ top: ROW_1_Y - 26 }}
-              className="absolute right-2 text-[10px] font-extrabold text-amber-800 bg-amber-50/90 border border-amber-200 px-2 py-0.5 rounded-md"
-            >
-              المسارات البديلة والاستثنائية (إرجاع / دفع / تعليق / رفض)
-            </div>
-          )}
-
-          {/* SVG Arrows Layer */}
+          {/* SVG Orthogonal Arrows Layer */}
           <svg
-            width={layout.canvasW}
-            height={layout.canvasH}
+            width={graph.canvasW}
+            height={graph.canvasH}
             className="absolute inset-0 pointer-events-none"
           >
             <defs>
               {[
-                { id: "arrow-emerald", color: "#1B8354" },
-                { id: "arrow-amber", color: "#d97706" },
-                { id: "arrow-violet", color: "#7c3aed" },
-                { id: "arrow-rose", color: "#e11d48" },
-                { id: "arrow-slate", color: "#64748b" },
-                { id: "arrow-sky", color: "#0284c7" },
+                { id: "wf-arrow-slate", color: "#475569" },
+                { id: "wf-arrow-green", color: "#1B8354" },
+                { id: "wf-arrow-blue", color: "#0B6BCB" },
+                { id: "wf-arrow-amber", color: "#D97706" },
+                { id: "wf-arrow-red", color: "#DC2626" },
               ].map((m) => (
                 <marker
                   key={m.id}
@@ -556,42 +927,95 @@ export function WorkflowVisualFlowchart({
                   viewBox="0 0 10 10"
                   refX="8"
                   refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
+                  markerWidth="5.5"
+                  markerHeight="5.5"
                   orient="auto-start-reverse"
                 >
-                  <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill={m.color} />
+                  <path
+                    d="M 1 1.5 L 8.5 5 L 1 8.5"
+                    fill="none"
+                    stroke={m.color}
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
                 </marker>
               ))}
             </defs>
 
-            {layout.edges.map((edge) => {
-              const isRelated =
-                !focusStageId ||
-                edge.fromId === focusStageId ||
-                edge.toId === focusStageId;
+            {/* Start Pill -> Stage 1 dashed green arrow */}
+            <line
+              x1={graph.startBookend.x}
+              y1={graph.startBookend.centerY}
+              x2={graph.startBookend.targetX}
+              y2={graph.startBookend.centerY}
+              stroke="#1B8354"
+              strokeWidth="1.75"
+              strokeDasharray="4 3"
+              markerEnd="url(#wf-arrow-green)"
+            />
+
+            {/* Last Accepted Stage -> End Box solid arrow */}
+            {graph.endBookend && (
+              <line
+                x1={graph.endBookend.fromX}
+                y1={graph.endBookend.centerY}
+                x2={graph.endBookend.targetX}
+                y2={graph.endBookend.centerY}
+                stroke="#475569"
+                strokeWidth="1.75"
+                markerEnd="url(#wf-arrow-slate)"
+              />
+            )}
+
+            {/* Dynamic Stage Transitions */}
+            {graph.edges.map((edge) => {
+              const highlighted =
+                activeFocusId &&
+                (edge.fromId === activeFocusId || edge.toId === activeFocusId);
+              const dimmed = activeFocusId && !highlighted;
+
+              let marker = "wf-arrow-slate";
+              let stroke = "#475569";
+              if (highlighted) {
+                stroke = edge.accentColor;
+                if (edge.accentColor === "#1B8354") marker = "wf-arrow-green";
+                else if (edge.accentColor === "#0B6BCB") marker = "wf-arrow-blue";
+                else if (edge.accentColor === "#D97706") marker = "wf-arrow-amber";
+                else if (edge.accentColor === "#DC2626") marker = "wf-arrow-red";
+              }
+
               return (
                 <path
                   key={edge.id}
                   d={edge.path}
                   fill="none"
-                  stroke={edge.stroke}
-                  strokeWidth={isRelated ? (edge.isMainForward ? 2.5 : 2) : 1.5}
-                  strokeDasharray={edge.dashed ? "6 4" : undefined}
-                  markerEnd={`url(#${edge.markerId})`}
-                  opacity={isRelated ? 0.95 : 0.25}
-                  className="transition-opacity duration-150"
+                  stroke={stroke}
+                  strokeWidth={highlighted ? 2.1 : 1.65}
+                  strokeDasharray={edge.dashed ? "5 4" : undefined}
+                  markerEnd={`url(#${marker})`}
+                  opacity={dimmed ? 0.25 : 0.9}
+                  className="transition-all duration-150"
                 />
               );
             })}
           </svg>
 
-          {/* Edge Action Labels */}
-          {layout.edges.map((edge) => {
-            const isRelated =
-              !focusStageId ||
-              edge.fromId === focusStageId ||
-              edge.toId === focusStageId;
+          {/* Clean Unboxed Action Labels */}
+          {graph.edges.map((edge) => {
+            if (!edge.label) return null;
+            // Keep adjacent main-path labels subtle unless hovered/selected or custom
+            const highlighted =
+              activeFocusId &&
+              (edge.fromId === activeFocusId || edge.toId === activeFocusId);
+            const dimmed = activeFocusId && !highlighted;
+            const translate =
+              edge.labelAlign === "left"
+                ? "translate(0%, -50%)"
+                : edge.labelAlign === "right"
+                  ? "translate(-100%, -50%)"
+                  : "translate(-50%, -50%)";
+
             return (
               <div
                 key={`lbl-${edge.id}`}
@@ -599,22 +1023,63 @@ export function WorkflowVisualFlowchart({
                 style={{
                   left: edge.labelX,
                   top: edge.labelY,
-                  transform: "translate(-50%, -50%)",
+                  transform: translate,
                 }}
-                className={`absolute z-10 px-1.5 py-0.5 rounded-full border text-[9px] font-bold whitespace-nowrap shadow-xs pointer-events-none transition-opacity duration-150 ${
-                  edge.pillCls
-                } ${isRelated ? "opacity-100" : "opacity-30"}`}
+                className={`absolute z-10 px-1.5 py-0.5 rounded bg-white/90 text-[10px] font-semibold whitespace-nowrap pointer-events-none transition-opacity duration-150 ${
+                  highlighted ? "text-slate-800 font-bold" : "text-slate-500"
+                } ${dimmed ? "opacity-25" : "opacity-100"}`}
               >
                 {edge.label}
               </div>
             );
           })}
 
-          {/* Stage Nodes */}
-          {layout.nodes.map(({ x, y, stage }) => {
-            const meta = getStageVisualMeta(stage);
-            const Icon = meta.icon;
-            const active = stage.id === selectedStageId;
+          {/* Right Bookend: Start Circle */}
+          <div
+            dir="rtl"
+            style={{
+              left: graph.startBookend.x,
+              top: graph.startBookend.y,
+              width: START_PILL_SIZE,
+              height: START_PILL_SIZE,
+            }}
+            className="absolute rounded-full bg-[#EAF7F0] border border-emerald-200 text-[#1B8354] text-[11px] font-extrabold flex items-center justify-center"
+          >
+            بداية
+          </div>
+
+          {/* Left Bookend: End of Workflow Card */}
+          {graph.endBookend && (
+            <div
+              dir="rtl"
+              style={{
+                left: graph.endBookend.x,
+                top: graph.endBookend.y,
+                width: END_BOX_W,
+                height: END_BOX_H,
+              }}
+              className="absolute rounded-2xl bg-slate-50/70 border border-slate-200 flex flex-col items-center justify-center text-center px-2 pt-2"
+            >
+              <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-lg bg-white border border-slate-200 flex items-center gap-1 shadow-2xs">
+                <Flag className="w-3.5 h-3.5 text-[#1B8354]" />
+                <Target className="w-3.5 h-3.5 text-slate-700" />
+              </div>
+              <div className="font-extrabold text-[11px] text-slate-800">
+                نهاية المسار
+              </div>
+              <div className="text-[10px] text-slate-400 mt-0.5">
+                إنهاء الطلب
+              </div>
+            </div>
+          )}
+
+          {/* Stage Cards */}
+          {graph.nodes.map(({ stage, x, y, lane, mainIdx }) => {
+            const theme = classifyStageTheme(stage, lane, mainIdx);
+            const Icon = theme.Icon;
+            const isSelected = stage.id === selectedStageId;
+            const isBranchStyle = Boolean(theme.topIconWrapCls);
+
             return (
               <button
                 key={stage.id}
@@ -624,25 +1089,55 @@ export function WorkflowVisualFlowchart({
                 onMouseEnter={() => setHoveredStageId(stage.id)}
                 onMouseLeave={() => setHoveredStageId(null)}
                 style={{ left: x, top: y, width: NODE_W, height: NODE_H }}
-                className={`absolute z-20 px-3 py-2 rounded-xl border-2 text-right transition cursor-pointer flex flex-col justify-between ${
-                  active
-                    ? "ring-2 ring-[#1B8354] border-[#1B8354] bg-[#F0F7F4] shadow-md"
-                    : `${meta.cardCls} hover:border-[#1B8354]/80 hover:shadow-sm`
+                className={`absolute z-20 rounded-2xl border-[1.5px] px-3 pt-4 pb-2 flex flex-col items-center justify-center text-center transition cursor-pointer ${
+                  theme.cardCls
+                } ${
+                  isSelected
+                    ? "ring-2 ring-[#1B8354] ring-offset-1 shadow-md"
+                    : "hover:shadow-sm hover:brightness-[0.985]"
                 }`}
               >
-                <div className="flex items-center justify-between gap-1.5">
-                  <span
-                    className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold shrink-0 ${meta.badgeCls}`}
-                  >
-                    {stage.order}
+                {/* Optional "بداية" tag above Stage 1 */}
+                {stage.isStart && lane === 0 && (
+                  <span className="absolute -top-9 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-md bg-white border border-emerald-200 text-[#1B8354] text-[9px] font-bold shadow-2xs pointer-events-none">
+                    بداية
                   </span>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold opacity-85 truncate">
-                    <Icon className="w-3 h-3 shrink-0" />
-                    {meta.tag}
-                  </span>
-                </div>
-                <div className="font-extrabold text-[11px] leading-snug line-clamp-2">
+                )}
+
+                {isBranchStyle ? (
+                  <>
+                    {/* Branch Card: Number Circle Top-Left + Soft Icon Circle Top-Center */}
+                    <span
+                      className={`absolute -top-3 left-3 w-6 h-6 rounded-full text-[11px] font-extrabold flex items-center justify-center shadow-xs ${theme.numBadgeCls}`}
+                    >
+                      {stage.order}
+                    </span>
+                    <span
+                      className={`absolute -top-4 left-1/2 -translate-x-1/2 w-8 h-8 rounded-full flex items-center justify-center shadow-2xs ${theme.topIconWrapCls}`}
+                    >
+                      <Icon className="w-4 h-4" strokeWidth={2.2} />
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    {/* Main Spine Card: Number Circle Top-Center + Crisp Icon Inside */}
+                    <span
+                      className={`absolute -top-3.5 left-1/2 -translate-x-1/2 w-7 h-7 rounded-full text-xs font-extrabold flex items-center justify-center shadow-xs ${theme.numBadgeCls}`}
+                    >
+                      {stage.order}
+                    </span>
+                    <Icon
+                      className={`w-4 h-4 mb-1 shrink-0 ${theme.iconColorCls}`}
+                      strokeWidth={2.25}
+                    />
+                  </>
+                )}
+
+                <div className="font-extrabold text-[11px] text-slate-900 leading-tight line-clamp-1 w-full">
                   {stage.nameAr}
+                </div>
+                <div className="text-[10px] text-slate-500 mt-0.5 line-clamp-1 w-full">
+                  {theme.subtitle}
                 </div>
               </button>
             );

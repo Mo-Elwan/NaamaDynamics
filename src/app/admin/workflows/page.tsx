@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   GitBranch,
@@ -165,42 +165,55 @@ export default function AdminWorkflowsPage() {
     requiresComment: false,
   });
 
+  // Edit Existing Transition inline panel
+  const [editingTransId, setEditingTransId] = useState<string | null>(null);
+  const [editTransForm, setEditTransForm] = useState({
+    actionCode: "APPROVE",
+    actionNameAr: "",
+    actionColor: "green",
+    toStageCode: "",
+    requiresComment: false,
+  });
+
   const [addGroupId, setAddGroupId] = useState("");
   const [newDict, setNewDict] = useState({ nameAr: "", color: "green" });
 
-  const loadAll = useCallback(async (keepWfId?: string, keepStageId?: string) => {
-    setLoading(true);
-    try {
-      const [wfRes, grpRes] = await Promise.all([
-        fetch("/api/workflows"),
-        fetch("/api/groups"),
-      ]);
-      const wfData = (await wfRes.json()) as {
-        workflows: WorkflowItem[];
-        dictionaries: DictItem[];
-      };
-      const grpData = (await grpRes.json()) as GroupItem[];
+  const loadAll = useCallback(
+    async (keepWfId?: string, keepStageId?: string, silent = false) => {
+      if (!silent) setLoading(true);
+      try {
+        const [wfRes, grpRes] = await Promise.all([
+          fetch("/api/workflows", { cache: "no-store" }),
+          fetch("/api/groups", { cache: "no-store" }),
+        ]);
+        const wfData = (await wfRes.json()) as {
+          workflows: WorkflowItem[];
+          dictionaries: DictItem[];
+        };
+        const grpData = (await grpRes.json()) as GroupItem[];
 
-      setWorkflows(wfData.workflows || []);
-      setDictionaries(wfData.dictionaries || []);
-      setGroups(Array.isArray(grpData) ? grpData : []);
+        setWorkflows(wfData.workflows || []);
+        setDictionaries(wfData.dictionaries || []);
+        setGroups(Array.isArray(grpData) ? grpData : []);
 
-      const targetWf =
-        wfData.workflows.find((w) => w.id === (keepWfId || selectedWfId)) ||
-        wfData.workflows[0];
-      if (targetWf) {
-        setSelectedWfId(targetWf.id);
-        const targetStage =
-          targetWf.stages.find((s) => s.id === (keepStageId || selectedStageId)) ||
-          targetWf.stages.find((s) => s.isStart) ||
-          targetWf.stages[0];
-        if (targetStage) setSelectedStageId(targetStage.id);
+        const targetWf =
+          wfData.workflows.find((w) => w.id === (keepWfId || selectedWfId)) ||
+          wfData.workflows[0];
+        if (targetWf) {
+          setSelectedWfId(targetWf.id);
+          const targetStage =
+            targetWf.stages.find((s) => s.id === (keepStageId || selectedStageId)) ||
+            targetWf.stages.find((s) => s.isStart) ||
+            targetWf.stages[0];
+          if (targetStage) setSelectedStageId(targetStage.id);
+        }
+      } finally {
+        if (!silent) setLoading(false);
       }
-    } finally {
-      setLoading(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    },
+    []
+  );
 
   useEffect(() => {
     loadAll();
@@ -219,6 +232,8 @@ export default function AdminWorkflowsPage() {
   });
 
   useEffect(() => {
+    setEditingTransId(null);
+    setShowNewTrans(false);
     if (!selectedStage) return;
     setStageBasicForm({
       nameAr: selectedStage.nameAr || "",
@@ -235,6 +250,68 @@ export default function AdminWorkflowsPage() {
       allowApplicantCancel: Boolean(selectedStage.allowApplicantCancel),
     });
   }, [selectedStage]);
+
+  // Live reactive stages fed to WorkflowVisualFlowchart so stage/action edits reflect instantaneously
+  const liveFlowchartStages = useMemo(() => {
+    if (!selectedWf) return [];
+    return selectedWf.stages.map((st) => {
+      if (st.id !== selectedStageId) return st;
+
+      let liveTransitions = st.transitions.map((tr) => {
+        if (tr.id !== editingTransId) return tr;
+        const target = selectedWf.stages.find(
+          (s) => s.code === editTransForm.toStageCode
+        );
+        return {
+          ...tr,
+          actionCode: editTransForm.actionCode,
+          actionNameAr: editTransForm.actionNameAr || tr.actionNameAr,
+          actionColor: editTransForm.actionColor,
+          toStageCode: editTransForm.toStageCode || tr.toStageCode,
+          toStageNameAr: target?.nameAr || editTransForm.toStageCode,
+          requiresComment: editTransForm.requiresComment,
+        };
+      });
+
+      if (showNewTrans && newTrans.toStageCode) {
+        const target = selectedWf.stages.find(
+          (s) => s.code === newTrans.toStageCode
+        );
+        liveTransitions = [
+          ...liveTransitions,
+          {
+            id: "__draft_new_transition__",
+            order: liveTransitions.length + 1,
+            actionCode: newTrans.actionCode,
+            actionNameAr: newTrans.actionNameAr || "إجراء جديد",
+            actionColor: newTrans.actionColor,
+            toStageCode: newTrans.toStageCode,
+            toStageNameAr: target?.nameAr || newTrans.toStageCode,
+            requiresComment: newTrans.requiresComment,
+            isActive: true,
+          },
+        ];
+      }
+
+      return {
+        ...st,
+        nameAr: stageBasicForm.nameAr.trim() || st.nameAr,
+        actorType: stageBasicForm.actorType || st.actorType,
+        beneficiaryStatus: stageBasicForm.beneficiaryStatus || st.beneficiaryStatus,
+        isStart: stageBasicForm.isStart,
+        isEnd: stageBasicForm.isEnd,
+        transitions: liveTransitions,
+      };
+    });
+  }, [
+    selectedWf,
+    selectedStageId,
+    stageBasicForm,
+    editingTransId,
+    editTransForm,
+    showNewTrans,
+    newTrans,
+  ]);
 
   const handleSaveStageBasic = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -255,7 +332,7 @@ export default function AdminWorkflowsPage() {
         }),
       });
       if (res.ok) {
-        await loadAll(selectedWf.id, selectedStage.id);
+        await loadAll(selectedWf.id, selectedStage.id, true);
       }
     } finally {
       setSavingStageBasic(false);
@@ -274,7 +351,7 @@ export default function AdminWorkflowsPage() {
       const created = (await res.json()) as WorkflowItem;
       setNewWf({ nameAr: "", description: "" });
       setShowNewWf(false);
-      await loadAll(created.id);
+      await loadAll(created.id, undefined, true);
     }
   };
 
@@ -300,7 +377,7 @@ export default function AdminWorkflowsPage() {
         wso2EndpointPath: "/api/mock-wso2/cr-verify",
       });
       setShowNewStage(false);
-      await loadAll(selectedWf.id, created.id);
+      await loadAll(selectedWf.id, created.id, true);
     }
   };
 
@@ -326,7 +403,7 @@ export default function AdminWorkflowsPage() {
       return;
     }
     setEditingWfId(null);
-    await loadAll(wf.id, selectedStageId);
+    await loadAll(wf.id, selectedStageId, true);
   };
 
   const handleDeleteWorkflow = async (wf: WorkflowItem) => {
@@ -346,35 +423,99 @@ export default function AdminWorkflowsPage() {
       return;
     }
     const remaining = workflows.find((w) => w.id !== wf.id);
-    await loadAll(remaining?.id);
+    await loadAll(remaining?.id, undefined, true);
   };
 
   const handleDeleteStage = async (stageId: string) => {
     if (!confirm("هل أنت متأكد من حذف هذه المرحلة من المسار؟")) return;
     await fetch(`/api/workflows/stages?id=${stageId}`, { method: "DELETE" });
-    await loadAll(selectedWfId);
+    await loadAll(selectedWfId, undefined, true);
+  };
+
+  const deriveActionCodeFromColor = (color: string, fallback = "APPROVE") => {
+    if (color === "amber") return "RETURN";
+    if (color === "red" || color === "rose") return "REJECT";
+    if (color === "slate") return "HOLD";
+    if (color === "indigo") return "TRANSFER";
+    if (color === "green") return "APPROVE";
+    return fallback;
   };
 
   const handleAddTransition = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedStage || !selectedWf) return;
     const target = selectedWf.stages.find((s) => s.code === newTrans.toStageCode);
+    const actionCode = deriveActionCodeFromColor(
+      newTrans.actionColor,
+      newTrans.actionCode
+    );
     await fetch("/api/workflows/transitions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         fromStageId: selectedStage.id,
         ...newTrans,
+        actionCode,
         toStageNameAr: target?.nameAr || newTrans.toStageCode,
       }),
     });
     setShowNewTrans(false);
-    await loadAll(selectedWf.id, selectedStage.id);
+    setNewTrans({
+      actionCode: "APPROVE",
+      actionNameAr: "قبول الطلب",
+      actionColor: "green",
+      toStageCode: "",
+      requiresComment: false,
+    });
+    await loadAll(selectedWf.id, selectedStage.id, true);
+  };
+
+  const handleStartEditTransition = (tr: TransitionItem) => {
+    setShowNewTrans(false);
+    setEditingTransId(tr.id);
+    setEditTransForm({
+      actionCode: tr.actionCode || "APPROVE",
+      actionNameAr: tr.actionNameAr || "",
+      actionColor: tr.actionColor || "green",
+      toStageCode: tr.toStageCode || "",
+      requiresComment: Boolean(tr.requiresComment),
+    });
+  };
+
+  const handleSaveEditTransition = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTransId || !selectedStage || !selectedWf) return;
+    const target = selectedWf.stages.find(
+      (s) => s.code === editTransForm.toStageCode
+    );
+    const actionCode = deriveActionCodeFromColor(
+      editTransForm.actionColor,
+      editTransForm.actionCode
+    );
+    const res = await fetch("/api/workflows/transitions", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: editingTransId,
+        actionCode,
+        actionNameAr: editTransForm.actionNameAr.trim(),
+        actionColor: editTransForm.actionColor,
+        toStageCode: editTransForm.toStageCode,
+        toStageNameAr: target?.nameAr || editTransForm.toStageCode,
+        requiresComment: editTransForm.requiresComment,
+        isActive: true,
+      }),
+    });
+    if (res.ok) {
+      setEditingTransId(null);
+      await loadAll(selectedWf.id, selectedStage.id, true);
+    }
   };
 
   const handleDeleteTransition = async (id: string) => {
+    if (editingTransId === id) setEditingTransId(null);
     await fetch(`/api/workflows/transitions?id=${id}`, { method: "DELETE" });
-    await loadAll(selectedWfId, selectedStageId);
+    await loadAll(selectedWfId, selectedStageId, true);
   };
 
   const handleAddActor = async () => {
@@ -385,12 +526,12 @@ export default function AdminWorkflowsPage() {
       body: JSON.stringify({ stageId: selectedStage.id, groupId: addGroupId }),
     });
     setAddGroupId("");
-    await loadAll(selectedWfId, selectedStageId);
+    await loadAll(selectedWfId, selectedStageId, true);
   };
 
   const handleRemoveActor = async (actorId: string) => {
     await fetch(`/api/workflows/actors?id=${actorId}`, { method: "DELETE" });
-    await loadAll(selectedWfId, selectedStageId);
+    await loadAll(selectedWfId, selectedStageId, true);
   };
 
   const handleAddDict = async (e: React.FormEvent) => {
@@ -402,12 +543,12 @@ export default function AdminWorkflowsPage() {
       body: JSON.stringify({ dictType: dictTab, ...newDict }),
     });
     setNewDict({ nameAr: "", color: "green" });
-    await loadAll(selectedWfId, selectedStageId);
+    await loadAll(selectedWfId, selectedStageId, true);
   };
 
   const handleDeleteDict = async (id: string) => {
     await fetch(`/api/workflows/dictionaries?id=${id}`, { method: "DELETE" });
-    await loadAll(selectedWfId, selectedStageId);
+    await loadAll(selectedWfId, selectedStageId, true);
   };
 
   const handleCloneWorkflow = async (e: React.FormEvent) => {
@@ -860,9 +1001,9 @@ export default function AdminWorkflowsPage() {
           )}
 
           {/* Interactive Visual Flowchart (Collapsible) */}
-          {showFlowchart && selectedWf && selectedWf.stages.length > 0 && (
+          {showFlowchart && selectedWf && liveFlowchartStages.length > 0 && (
             <WorkflowVisualFlowchart
-              stages={selectedWf.stages}
+              stages={liveFlowchartStages}
               selectedStageId={selectedStageId}
               onSelectStage={setSelectedStageId}
             />
@@ -1263,7 +1404,10 @@ export default function AdminWorkflowsPage() {
                             {!selectedStage.isEnd && (
                               <button
                                 type="button"
-                                onClick={() => setShowNewTrans((v) => !v)}
+                                onClick={() => {
+                                  setEditingTransId(null);
+                                  setShowNewTrans((v) => !v);
+                                }}
                                 className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-[#182A36] hover:bg-slate-800 text-white font-bold cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" />
@@ -1322,11 +1466,13 @@ export default function AdminWorkflowsPage() {
                                   className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
                                 >
                                   <option value="">-- اختر المرحلة التالية --</option>
-                                  {selectedWf.stages.map((st) => (
-                                    <option key={st.code} value={st.code}>
-                                      {st.nameAr}
-                                    </option>
-                                  ))}
+                                  {selectedWf.stages
+                                    .filter((st) => st.id !== selectedStage.id)
+                                    .map((st) => (
+                                      <option key={st.code} value={st.code}>
+                                        {st.nameAr}
+                                      </option>
+                                    ))}
                                 </select>
                               </div>
                               <div className="sm:col-span-8">
@@ -1374,48 +1520,172 @@ export default function AdminWorkflowsPage() {
                                 لا توجد إجراءات مضافة لهذه المرحلة بعد. اضغط «إضافة إجراء» بالأعلى.
                               </div>
                             ) : (
-                              selectedStage.transitions.map((tr) => (
-                                <div
-                                  key={tr.id}
-                                  className="p-3.5 rounded-xl border border-slate-200 hover:border-slate-300 bg-white flex flex-wrap items-center justify-between gap-3"
-                                >
-                                  <div className="flex flex-wrap items-center gap-3">
-                                    <span
-                                      className={`inline-block min-w-[130px] text-center px-3.5 py-1.5 rounded-lg font-bold ${
-                                        ACTION_COLOR_CLASS[tr.actionColor] || ACTION_COLOR_CLASS.green
-                                      }`}
+                              selectedStage.transitions.map((tr) => {
+                                const isEditingThis = editingTransId === tr.id;
+                                const resolvedTargetName =
+                                  selectedWf.stages.find((s) => s.code === tr.toStageCode)
+                                    ?.nameAr ||
+                                  tr.toStageNameAr ||
+                                  tr.toStageCode;
+
+                                if (isEditingThis) {
+                                  return (
+                                    <form
+                                      key={tr.id}
+                                      onSubmit={handleSaveEditTransition}
+                                      className="p-4 bg-[#F0F7F4] rounded-xl border-2 border-[#1B8354]/40 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
                                     >
-                                      {tr.actionNameAr}
-                                    </span>
-                                    <ArrowLeft className="w-4 h-4 text-slate-400" />
-                                    <div>
-                                      <div className="text-[10px] text-slate-400">
-                                        ينتقل الطلب إلى:
+                                      <div className="sm:col-span-4">
+                                        <label className="block font-bold text-slate-700 mb-1">
+                                          نص الزر *
+                                        </label>
+                                        <input
+                                          required
+                                          value={editTransForm.actionNameAr}
+                                          onChange={(e) =>
+                                            setEditTransForm({
+                                              ...editTransForm,
+                                              actionNameAr: e.target.value,
+                                            })
+                                          }
+                                          className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"
+                                        />
                                       </div>
-                                      <div className="font-bold text-slate-900">
-                                        {tr.toStageNameAr || tr.toStageCode}
+                                      <div className="sm:col-span-3">
+                                        <label className="block font-bold text-slate-700 mb-1">
+                                          لون الزر
+                                        </label>
+                                        <select
+                                          value={editTransForm.actionColor}
+                                          onChange={(e) =>
+                                            setEditTransForm({
+                                              ...editTransForm,
+                                              actionColor: e.target.value,
+                                            })
+                                          }
+                                          className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
+                                        >
+                                          <option value="green">أخضر (موافقة)</option>
+                                          <option value="amber">أصفر (إرجاع)</option>
+                                          <option value="slate">رمادي (تعليق)</option>
+                                          <option value="red">أحمر (رفض)</option>
+                                          <option value="indigo">أزرق (تحويل / دفع)</option>
+                                        </select>
+                                      </div>
+                                      <div className="sm:col-span-5">
+                                        <label className="block font-bold text-slate-700 mb-1">
+                                          ينتقل الطلب إلى المرحلة *
+                                        </label>
+                                        <select
+                                          required
+                                          value={editTransForm.toStageCode}
+                                          onChange={(e) =>
+                                            setEditTransForm({
+                                              ...editTransForm,
+                                              toStageCode: e.target.value,
+                                            })
+                                          }
+                                          className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
+                                        >
+                                          {selectedWf.stages
+                                            .filter((st) => st.id !== selectedStage.id)
+                                            .map((st) => (
+                                              <option key={st.code} value={st.code}>
+                                                {st.nameAr}
+                                              </option>
+                                            ))}
+                                        </select>
+                                      </div>
+                                      <div className="sm:col-span-8">
+                                        <label className="inline-flex items-center gap-2 cursor-pointer font-bold text-slate-700">
+                                          <input
+                                            type="checkbox"
+                                            checked={editTransForm.requiresComment}
+                                            onChange={(e) =>
+                                              setEditTransForm({
+                                                ...editTransForm,
+                                                requiresComment: e.target.checked,
+                                              })
+                                            }
+                                            className="accent-[#1B8354] w-4 h-4"
+                                          />
+                                          <span>
+                                            إلزام الموظف بكتابة تعليق / سبب عند الضغط على هذا الزر
+                                          </span>
+                                        </label>
+                                      </div>
+                                      <div className="sm:col-span-4 flex justify-end gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditingTransId(null)}
+                                          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold cursor-pointer"
+                                        >
+                                          إلغاء
+                                        </button>
+                                        <button
+                                          type="submit"
+                                          className="inline-flex items-center gap-1 px-4 py-1.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white font-bold cursor-pointer"
+                                        >
+                                          <Check className="w-3.5 h-3.5" />
+                                          حفظ التعديل
+                                        </button>
+                                      </div>
+                                    </form>
+                                  );
+                                }
+
+                                return (
+                                  <div
+                                    key={tr.id}
+                                    className="p-3.5 rounded-xl border border-slate-200 hover:border-slate-300 bg-white flex flex-wrap items-center justify-between gap-3"
+                                  >
+                                    <div className="flex flex-wrap items-center gap-3">
+                                      <span
+                                        className={`inline-block min-w-[130px] text-center px-3.5 py-1.5 rounded-lg font-bold ${
+                                          ACTION_COLOR_CLASS[tr.actionColor] ||
+                                          ACTION_COLOR_CLASS.green
+                                        }`}
+                                      >
+                                        {tr.actionNameAr}
+                                      </span>
+                                      <ArrowLeft className="w-4 h-4 text-slate-400" />
+                                      <div>
+                                        <div className="text-[10px] text-slate-400">
+                                          ينتقل الطلب إلى:
+                                        </div>
+                                        <div className="font-bold text-slate-900">
+                                          {resolvedTargetName}
+                                        </div>
                                       </div>
                                     </div>
-                                  </div>
 
-                                  <div className="flex items-center gap-2.5">
-                                    {tr.requiresComment && (
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold">
-                                        <MessageSquareWarning className="w-3.5 h-3.5" />
-                                        يتطلب تعليقاً
-                                      </span>
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteTransition(tr.id)}
-                                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                                      title="حذف الإجراء"
-                                    >
-                                      <Trash2 className="w-4 h-4" />
-                                    </button>
+                                    <div className="flex items-center gap-1.5">
+                                      {tr.requiresComment && (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold ml-1">
+                                          <MessageSquareWarning className="w-3.5 h-3.5" />
+                                          يتطلب تعليقاً
+                                        </span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleStartEditTransition(tr)}
+                                        className="p-1.5 text-slate-400 hover:text-[#1B8354] hover:bg-emerald-50 rounded-lg cursor-pointer"
+                                        title="تعديل الإجراء"
+                                      >
+                                        <Pencil className="w-4 h-4" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteTransition(tr.id)}
+                                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                        title="حذف الإجراء"
+                                      >
+                                        <Trash2 className="w-4 h-4" />
+                                      </button>
+                                    </div>
                                   </div>
-                                </div>
-                              ))
+                                );
+                              })
                             )}
                           </div>
                         </div>
