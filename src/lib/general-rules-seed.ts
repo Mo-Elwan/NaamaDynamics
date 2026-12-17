@@ -197,6 +197,88 @@ export const BUILTIN_GENERAL_RULES = [
     isActive: true,
     sortOrder: 6,
   },
+  {
+    code: "CONCURRENT_IN_PROGRESS_POLICY",
+    nameAr: "تنظيم تكرار الطلبات قيد المعالجة لنفس الخدمة",
+    nameEn: "Concurrent In-Progress Requests Policy",
+    description:
+      "تحديد ما إذا كان يُسمح للمستفيد بتسجيل طلب جديد على نفس الخدمة أثناء وجود طلب آخر له قيد المعالجة.",
+    category: "ELIGIBILITY",
+    beneficiaryScope: "ALL",
+    allowedBeneficiaries: JSON.stringify(ALL_BENEFICIARY_TYPES),
+    typeConfigs: JSON.stringify({
+      INDIVIDUAL: {
+        conditionAr: "{{concurrentPolicyText}}",
+        wso2Endpoint: null,
+      },
+      BUSINESS: {
+        conditionAr: "{{concurrentPolicyText}}",
+        wso2Endpoint: null,
+      },
+      GOVERNMENT: {
+        conditionAr: "{{concurrentPolicyText}}",
+        wso2Endpoint: null,
+      },
+      VISITOR: {
+        conditionAr: "{{concurrentPolicyText}}",
+        wso2Endpoint: null,
+      },
+      VOLUNTARY: {
+        conditionAr: "{{concurrentPolicyText}}",
+        wso2Endpoint: null,
+      },
+    }),
+    paramType: "ALLOW_BOOLEAN",
+    defaultParams: JSON.stringify({ allowConcurrentInProgress: false }),
+    individualConditionAr: "{{concurrentPolicyText}}",
+    businessConditionAr: "{{concurrentPolicyText}}",
+    individualWso2Endpoint: null,
+    businessWso2Endpoint: null,
+    isBuiltIn: true,
+    isActive: true,
+    sortOrder: 7,
+  },
+  {
+    code: "MULTIPLE_DRAFTS_POLICY",
+    nameAr: "تنظيم تعدد المسودات لنفس الخدمة",
+    nameEn: "Multiple Drafts Policy",
+    description:
+      "تحديد ما إذا كان يُسمح للمستفيد بحفظ أكثر من مسودة لنفس الخدمة في الوقت نفسه، أم الاكتفاء بمسودة واحدة.",
+    category: "ELIGIBILITY",
+    beneficiaryScope: "ALL",
+    allowedBeneficiaries: JSON.stringify(ALL_BENEFICIARY_TYPES),
+    typeConfigs: JSON.stringify({
+      INDIVIDUAL: {
+        conditionAr: "{{draftPolicyText}}",
+        wso2Endpoint: null,
+      },
+      BUSINESS: {
+        conditionAr: "{{draftPolicyText}}",
+        wso2Endpoint: null,
+      },
+      GOVERNMENT: {
+        conditionAr: "{{draftPolicyText}}",
+        wso2Endpoint: null,
+      },
+      VISITOR: {
+        conditionAr: "{{draftPolicyText}}",
+        wso2Endpoint: null,
+      },
+      VOLUNTARY: {
+        conditionAr: "{{draftPolicyText}}",
+        wso2Endpoint: null,
+      },
+    }),
+    paramType: "ALLOW_BOOLEAN",
+    defaultParams: JSON.stringify({ allowMultipleDrafts: false }),
+    individualConditionAr: "{{draftPolicyText}}",
+    businessConditionAr: "{{draftPolicyText}}",
+    individualWso2Endpoint: null,
+    businessWso2Endpoint: null,
+    isBuiltIn: true,
+    isActive: true,
+    sortOrder: 8,
+  },
 ];
 
 let rulesSeeded = false;

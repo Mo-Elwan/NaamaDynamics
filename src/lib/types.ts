@@ -275,6 +275,8 @@ export interface ServiceGeneralRuleBinding {
   allowedNationalities?: string[];
   requireCrActivity?: boolean;
   allowedIsicCodes?: string[];
+  allowConcurrentInProgress?: boolean;
+  allowMultipleDrafts?: boolean;
   customConditionAr?: string;
 }
 
@@ -305,7 +307,7 @@ export interface GeneralRuleItem {
   beneficiaryScope: string;
   allowedBeneficiaries: BeneficiaryType[];
   typeConfigs: Partial<Record<BeneficiaryType, GeneralRuleTypeConfig>>;
-  paramType: "NONE" | "MIN_AGE" | "NATIONALITIES" | "ISIC_CODES";
+  paramType: "NONE" | "MIN_AGE" | "NATIONALITIES" | "ISIC_CODES" | "ALLOW_BOOLEAN";
   defaultParams: Record<string, unknown>;
   individualConditionAr: string;
   businessConditionAr: string;

@@ -64,6 +64,34 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "الخدمة غير موجودة" }, { status: 404 });
     }
 
+    let eligibilityRules: {
+      generalRules?: Array<{
+        ruleCode: string;
+        enabled: boolean;
+        allowConcurrentInProgress?: boolean;
+        allowMultipleDrafts?: boolean;
+      }>;
+    } = {};
+    try {
+      eligibilityRules = JSON.parse(service.eligibilityRules || "{}");
+    } catch {
+      eligibilityRules = {};
+    }
+
+    const applicantMatchWhere =
+      applicant?.accountType === "BUSINESS" && applicant?.crNumber
+        ? {
+            OR: [
+              { applicantCrNumber: String(applicant.crNumber) },
+              ...(applicant?.nationalId
+                ? [{ applicantNationalId: String(applicant.nationalId) }]
+                : []),
+            ],
+          }
+        : applicant?.nationalId
+          ? { applicantNationalId: String(applicant.nationalId) }
+          : {};
+
     // Save or update as DRAFT (invisible to Admin, resumable from /my-requests)
     if (isDraft) {
       if (draftId) {
@@ -78,6 +106,28 @@ export async function POST(request: NextRequest) {
             },
           });
           return NextResponse.json(serializeRequest(updatedDraft));
+        }
+      }
+
+      const draftPolicy = (eligibilityRules.generalRules || []).find(
+        (r) => r.ruleCode === "MULTIPLE_DRAFTS_POLICY" && r.enabled
+      );
+      if (draftPolicy && !draftPolicy.allowMultipleDrafts) {
+        const existingDraft = await prisma.serviceRequest.findFirst({
+          where: {
+            serviceId: service.id,
+            status: "DRAFT",
+            ...applicantMatchWhere,
+          },
+          select: { requestNumber: true },
+        });
+        if (existingDraft) {
+          return NextResponse.json(
+            {
+              error: `لا يمكن حفظ أكثر من مسودة لنفس الخدمة. لديك مسودة قائمة برقم (${existingDraft.requestNumber}) يمكنك استكمالها من صفحة طلباتي.`,
+            },
+            { status: 400 }
+          );
         }
       }
 
@@ -106,6 +156,30 @@ export async function POST(request: NextRequest) {
         },
       });
       return NextResponse.json(serializeRequest(createdDraft), { status: 201 });
+    }
+
+    const concurrentPolicy = (eligibilityRules.generalRules || []).find(
+      (r) => r.ruleCode === "CONCURRENT_IN_PROGRESS_POLICY" && r.enabled
+    );
+    if (concurrentPolicy && !concurrentPolicy.allowConcurrentInProgress) {
+      const activeReq = await prisma.serviceRequest.findFirst({
+        where: {
+          serviceId: service.id,
+          status: {
+            in: ["IN_PROGRESS", "RETURNED_FOR_EDIT", "ON_HOLD", "INTEGRATION_FAILED"],
+          },
+          ...applicantMatchWhere,
+        },
+        select: { requestNumber: true },
+      });
+      if (activeReq) {
+        return NextResponse.json(
+          {
+            error: `لا يمكن تسجيل طلب جديد لوجود طلب قائم برقم (${activeReq.requestNumber}) ما زال قيد المعالجة على هذه الخدمة.`,
+          },
+          { status: 400 }
+        );
+      }
     }
 
     const { businessRules } = unpackFormSchema(service.formSchema);

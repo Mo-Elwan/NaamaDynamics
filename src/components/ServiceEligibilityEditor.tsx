@@ -452,6 +452,53 @@ export function ServiceEligibilityEditor({
                     )}
                   </div>
                 )}
+
+                {checked && rule.paramType === "ALLOW_BOOLEAN" && (() => {
+                  const isDraftRule = rule.code === "MULTIPLE_DRAFTS_POLICY";
+                  const currentVal = isDraftRule
+                    ? Boolean(b?.allowMultipleDrafts)
+                    : Boolean(b?.allowConcurrentInProgress);
+                  const setVal = (allow: boolean) => {
+                    if (isDraftRule) {
+                      upsertBinding(rule, { allowMultipleDrafts: allow });
+                    } else {
+                      upsertBinding(rule, { allowConcurrentInProgress: allow });
+                    }
+                  };
+                  return (
+                    <div className="pr-6 pt-2 border-t border-emerald-200/60 flex flex-wrap items-center gap-4">
+                      <span className="font-bold text-slate-700">سياسة الخدمة:</span>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer font-bold text-rose-800">
+                        <input
+                          type="radio"
+                          name={`allow-bool-${rule.code}`}
+                          checked={!currentVal}
+                          onChange={() => setVal(false)}
+                          className="accent-[#1B8354]"
+                        />
+                        <span>
+                          {isDraftRule
+                            ? "عدم السماح (مسودة واحدة فقط)"
+                            : "عدم السماح (منع التكرار قيد المعالجة)"}
+                        </span>
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer font-bold text-[#146C43]">
+                        <input
+                          type="radio"
+                          name={`allow-bool-${rule.code}`}
+                          checked={currentVal}
+                          onChange={() => setVal(true)}
+                          className="accent-[#1B8354]"
+                        />
+                        <span>
+                          {isDraftRule
+                            ? "السماح بأكثر من مسودة"
+                            : "السماح بتكرار الطلب قيد المعالجة"}
+                        </span>
+                      </label>
+                    </div>
+                  );
+                })()}
               </div>
             );
           })}

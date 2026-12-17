@@ -77,6 +77,7 @@ const PARAM_META: Record<string, string> = {
   MIN_AGE: "معامل: الحد الأدنى للعمر",
   NATIONALITIES: "معامل: الجنسيات المسموحة",
   ISIC_CODES: "معامل: أنشطة السجل التجاري (ISIC)",
+  ALLOW_BOOLEAN: "معامل: السماح / عدم السماح",
 };
 
 export default function AdminGeneralRulesPage() {
@@ -92,7 +93,7 @@ export default function AdminGeneralRulesPage() {
     description: string;
     allowedBeneficiaries: BeneficiaryType[];
     typeConfigs: Partial<Record<BeneficiaryType, GeneralRuleTypeConfig>>;
-    paramType: "NONE" | "MIN_AGE" | "NATIONALITIES" | "ISIC_CODES";
+    paramType: "NONE" | "MIN_AGE" | "NATIONALITIES" | "ISIC_CODES" | "ALLOW_BOOLEAN";
   }>({
     nameAr: "",
     code: "",
@@ -369,6 +370,7 @@ export default function AdminGeneralRulesPage() {
                 <option value="MIN_AGE">معامل: الحد الأدنى للعمر</option>
                 <option value="NATIONALITIES">معامل: الجنسيات المسموحة</option>
                 <option value="ISIC_CODES">معامل: أنشطة السجل التجاري ISIC</option>
+                <option value="ALLOW_BOOLEAN">معامل: السماح / عدم السماح</option>
               </select>
             </div>
 

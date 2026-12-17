@@ -80,10 +80,22 @@ export function formatRuleConditionText(
       ? binding.allowedIsicCodes.join("، ")
       : "النشاط المحدد للخدمة";
 
+  const allowConcurrent = Boolean(binding?.allowConcurrentInProgress);
+  const concurrentPolicyText = allowConcurrent
+    ? "يُسمح بتسجيل طلب جديد حتى مع وجود طلب آخر قيد المعالجة على نفس الخدمة."
+    : "عدم وجود طلب قائم قيد المعالجة على نفس الخدمة (لا يُسمح بتكرار الطلب قبل البت في الطلب الحالي).";
+
+  const allowDrafts = Boolean(binding?.allowMultipleDrafts);
+  const draftPolicyText = allowDrafts
+    ? "يُسمح بتسجيل وحفظ أكثر من مسودة لنفس الخدمة."
+    : "يُسمح بحفظ مسودة واحدة فقط لنفس الخدمة في الوقت نفسه.";
+
   return template
     .replace(/\{\{minAge\}\}/g, String(minAge))
     .replace(/\{\{nationalities\}\}/g, allowedNats)
-    .replace(/\{\{isicCodes\}\}/g, isicText);
+    .replace(/\{\{isicCodes\}\}/g, isicText)
+    .replace(/\{\{concurrentPolicyText\}\}/g, concurrentPolicyText)
+    .replace(/\{\{draftPolicyText\}\}/g, draftPolicyText);
 }
 
 export function buildServiceConditionLines(

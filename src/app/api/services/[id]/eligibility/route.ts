@@ -94,6 +94,92 @@ export async function POST(
           ? rule.businessWso2Endpoint || rule.individualWso2Endpoint
           : rule.individualWso2Endpoint || rule.businessWso2Endpoint);
 
+      if (rule.code === "CONCURRENT_IN_PROGRESS_POLICY") {
+        if (binding.allowConcurrentInProgress) {
+          items.push({
+            key: rule.code,
+            title: rule.nameAr,
+            conditionText,
+            passed: true,
+            details: "يُسمح بتسجيل طلب جديد حتى مع وجود طلب قيد المعالجة.",
+            source: "سجل الطلبات (NaamaDynamics)",
+          });
+        } else {
+          const activeReq = await prisma.serviceRequest.findFirst({
+            where: {
+              serviceId: service.id,
+              status: {
+                in: ["IN_PROGRESS", "RETURNED_FOR_EDIT", "ON_HOLD", "INTEGRATION_FAILED"],
+              },
+              ...(applicantType === "BUSINESS" && crNumber
+                ? {
+                    OR: [
+                      { applicantCrNumber: crNumber },
+                      ...(nationalId ? [{ applicantNationalId: nationalId }] : []),
+                    ],
+                  }
+                : nationalId
+                  ? { applicantNationalId: nationalId }
+                  : {}),
+            },
+            select: { requestNumber: true },
+          });
+          items.push({
+            key: rule.code,
+            title: rule.nameAr,
+            conditionText,
+            passed: !activeReq,
+            details: activeReq
+              ? `لديك طلب قائم برقم (${activeReq.requestNumber}) ما زال قيد المعالجة على هذه الخدمة.`
+              : "لا يوجد طلب قائم قيد المعالجة على هذه الخدمة.",
+            source: "سجل الطلبات (NaamaDynamics)",
+          });
+        }
+        continue;
+      }
+
+      if (rule.code === "MULTIPLE_DRAFTS_POLICY") {
+        if (binding.allowMultipleDrafts) {
+          items.push({
+            key: rule.code,
+            title: rule.nameAr,
+            conditionText,
+            passed: true,
+            details: "يُسمح بحفظ أكثر من مسودة لنفس الخدمة.",
+            source: "سجل الطلبات (NaamaDynamics)",
+          });
+        } else {
+          const existingDraft = await prisma.serviceRequest.findFirst({
+            where: {
+              serviceId: service.id,
+              status: "DRAFT",
+              ...(applicantType === "BUSINESS" && crNumber
+                ? {
+                    OR: [
+                      { applicantCrNumber: crNumber },
+                      ...(nationalId ? [{ applicantNationalId: nationalId }] : []),
+                    ],
+                  }
+                : nationalId
+                  ? { applicantNationalId: nationalId }
+                  : {}),
+            },
+            select: { requestNumber: true },
+          });
+          items.push({
+            key: rule.code,
+            title: rule.nameAr,
+            conditionText,
+            passed: true,
+            details: existingDraft
+              ? `توجد مسودة محفوظة مسبقاً برقم (${existingDraft.requestNumber}) — لا يُسمح بإنشاء مسودة إضافية جديدة.`
+              : "لا توجد مسودات محفوظة مسبقاً على هذه الخدمة.",
+            source: "سجل الطلبات (NaamaDynamics)",
+          });
+        }
+        continue;
+      }
+
       if (!endpoint) {
         items.push({
           key: rule.code,
