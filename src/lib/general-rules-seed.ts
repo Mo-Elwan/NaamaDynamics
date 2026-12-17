@@ -7,7 +7,7 @@ export const BUILTIN_GENERAL_RULES = [
     nameAr: "التحقق من السجل الزراعي الساري",
     nameEn: "Valid Agricultural Record",
     description:
-      "التحقق من وجود سجل زراعي ساري المفعول للمستفيد عبر منظومة السجل الزراعي (ورد في 528 خدمة).",
+      "التحقق من وجود سجل زراعي ساري المفعول للمستفيد عبر منظومة السجل الزراعي.",
     category: "ELIGIBILITY",
     beneficiaryScope: "ALL",
     allowedBeneficiaries: JSON.stringify(ALL_BENEFICIARY_TYPES),
@@ -48,7 +48,7 @@ export const BUILTIN_GENERAL_RULES = [
     nameAr: "التحقق من عدم وجود مخالفات قائمة",
     nameEn: "No Active Violations",
     description:
-      "التأكد من خلو سجل المستفيد أو الجهة من أي مخالفات أو غرامات غير مسددة (ورد في 439 خدمة).",
+      "التأكد من خلو سجل المستفيد أو الجهة من أي مخالفات أو غرامات غير مسددة.",
     category: "COMPLIANCE",
     beneficiaryScope: "ALL",
     allowedBeneficiaries: JSON.stringify(ALL_BENEFICIARY_TYPES),
@@ -203,8 +203,23 @@ let rulesSeeded = false;
 
 export async function ensureGeneralRulesSeeded() {
   if (rulesSeeded) return;
-  const count = await prisma.generalRule.count();
-  if (count >= BUILTIN_GENERAL_RULES.length) {
+  const existing = await prisma.generalRule.findMany({
+    select: { id: true, code: true, description: true },
+  });
+
+  for (const row of existing) {
+    if (row.description && /ورد في\s+\d+\s+خدمة/.test(row.description)) {
+      const cleaned = row.description
+        .replace(/\s*\(ورد في\s+\d+\s+خدمة\)/g, "")
+        .trim();
+      await prisma.generalRule.update({
+        where: { id: row.id },
+        data: { description: cleaned },
+      });
+    }
+  }
+
+  if (existing.length >= BUILTIN_GENERAL_RULES.length) {
     rulesSeeded = true;
     return;
   }
