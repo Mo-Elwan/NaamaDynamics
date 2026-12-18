@@ -13,10 +13,12 @@ import {
   Eye,
   Type,
   Lock,
+  Presentation,
 } from "lucide-react";
 import { useNafath } from "./NafathContext";
 import { BENEFICIARY_LABELS } from "@/lib/types";
 import { NotificationBell } from "./NotificationBell";
+import { NaamaOfficialLogo } from "./NaamaBrandMarks";
 
 export function NaamaHeader() {
   const pathname = usePathname();
@@ -38,8 +40,17 @@ export function NaamaHeader() {
             <span className="text-[#1B8354] font-medium hidden sm:inline">كيف تتحقق؟</span>
           </div>
           <div className="flex items-center gap-3 text-slate-500">
-            <Eye className="w-3.5 h-3.5" />
-            <Type className="w-3.5 h-3.5" />
+            <Eye className="w-3.5 h-3.5 hidden sm:inline" />
+            <Type className="w-3.5 h-3.5 hidden sm:inline" />
+            <Link
+              href="/presentation"
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1B8354] hover:text-[#146C43] transition"
+              title="فتح العرض التفاعلي التنفيذي للإدارة العليا"
+            >
+              <Presentation className="w-3.5 h-3.5" />
+              <span>العرض التنفيذي</span>
+            </Link>
+            <span className="text-slate-300">|</span>
             <Link
               href="/admin"
               className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-[#1B8354] transition"
@@ -117,17 +128,7 @@ export function NaamaHeader() {
       <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2 sm:gap-6 h-full">
           <Link href="/" className="flex items-center gap-2.5 shrink-0">
-            <div className="flex items-center gap-1">
-              <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-                <path d="M18 4L25 11V31L18 24V4Z" fill="#1B8354" />
-                <path d="M10 10L16 16V31L10 25V10Z" fill="#2E9D68" />
-                <path d="M26 12L31 17V29L26 24V12Z" fill="#146C43" />
-              </svg>
-              <div className="leading-none">
-                <div className="text-2xl font-extrabold text-[#1B8354] tracking-tight">نما</div>
-                <div className="text-[10px] font-bold text-[#146C43] tracking-[0.22em]">NAAMA</div>
-              </div>
-            </div>
+            <NaamaOfficialLogo size="md" />
           </Link>
 
           <nav className="flex items-center h-full text-[13.5px] font-medium">

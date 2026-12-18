@@ -22,8 +22,10 @@ import {
   LogOut,
   History,
   BellRing,
+  Presentation,
 } from "lucide-react";
 import { NotificationBell } from "./NotificationBell";
+import { NaamaOfficialLogo } from "./NaamaBrandMarks";
 import {
   AdminLoginScreen,
   AdminSession,
@@ -110,15 +112,7 @@ export function AdminSidebarShell({ children }: { children: React.ReactNode }) {
         <div className="h-14 px-4 flex items-center justify-between border-b border-white/10 shrink-0">
           {!collapsed && (
             <Link href="/admin" className="flex items-center gap-2">
-              <svg width="26" height="26" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-                <path d="M18 4L25 11V31L18 24V4Z" fill="#FFFFFF" />
-                <path d="M10 10L16 16V31L10 25V10Z" fill="#A7F3D0" />
-                <path d="M26 12L31 17V29L26 24V12Z" fill="#6EE7B7" />
-              </svg>
-              <div className="leading-none">
-                <div className="text-lg font-extrabold text-white">نما</div>
-                <div className="text-[9px] font-bold text-emerald-200 tracking-[0.2em]">NAAMA</div>
-              </div>
+              <NaamaOfficialLogo variant="white" size="sm" />
             </Link>
           )}
           <button
@@ -271,8 +265,15 @@ export function AdminSidebarShell({ children }: { children: React.ReactNode }) {
             <span aria-hidden="true">👋</span>
           </div>
 
-          <div className="flex items-center gap-4 text-xs">
+          <div className="flex items-center gap-3 text-xs">
             <NotificationBell audience="EMPLOYEE" />
+            <Link
+              href="/presentation"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#F0F7F4] border border-emerald-200 text-[#146C43] hover:bg-emerald-100 font-bold transition"
+            >
+              <Presentation className="w-3.5 h-3.5 text-[#1B8354]" />
+              <span>العرض التنفيذي</span>
+            </Link>
             <Link
               href="/"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 hover:border-[#1B8354] text-slate-700 hover:text-[#1B8354] font-semibold transition"

@@ -7,10 +7,11 @@ import { NaamaFooter } from "./NaamaFooter";
 
 export function PortalShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isAdminPortal = pathname.startsWith("/admin");
+  const isStandaloneLayout =
+    pathname.startsWith("/admin") || pathname.startsWith("/presentation");
 
-  if (isAdminPortal) {
-    // Admin portal uses its own completely separate layout in src/app/admin/layout.tsx
+  if (isStandaloneLayout) {
+    // Admin portal and Executive Presentation use their own dedicated Naama layouts
     return <>{children}</>;
   }
 
