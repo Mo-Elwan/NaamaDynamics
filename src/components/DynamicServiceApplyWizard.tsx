@@ -43,6 +43,7 @@ import { evaluateBusinessRules } from "@/lib/rules-engine";
 import { executeClientApiRules } from "@/lib/api-rule-executor";
 import {
   PAYMENT_METHODS,
+  computeVatBreakdown,
   getPaymentMethodLabel,
   type PaymentMethodCode,
 } from "@/lib/payment-methods";
@@ -256,6 +257,13 @@ export function DynamicServiceApplyWizard({
     });
   }, [rulesResult.computedValues, rulesResult.clearedFields]);
 
+  const requiresPreSubmitPaymentStep = useMemo(() => {
+    if (isResubmitMode || !service?.eligibilityRules?.serviceFee?.enabled) return false;
+    if (service.eligibilityRules.serviceFee.paymentTiming !== "PAY_BEFORE_SUBMIT") return false;
+    if (feeQuote && feeQuote.enabled && feeQuote.amount <= 0) return false;
+    return true;
+  }, [isResubmitMode, service?.eligibilityRules?.serviceFee, feeQuote]);
+
   // Build full Naama Wizard Steps (excluding steps hidden by Business Rules):
   // On Resubmit mode: go directly to Dynamic Form Steps + Review (terms already accepted)
   const wizardSteps = useMemo(() => {
@@ -276,23 +284,32 @@ export function DynamicServiceApplyWizard({
       ];
     }
 
-    return [
+    const baseSteps = [
       { id: "terms", title: "اتفاقية الاستخدام", kind: "TERMS" as const },
       { id: "retrieved", title: "البيانات المسترجعة", kind: "RETRIEVED" as const },
       ...dynamicFormSteps,
       { id: "review", title: "مراجعة الطلب", kind: "REVIEW" as const },
     ];
-  }, [service, rulesResult.hiddenSteps, isResubmitMode]);
+
+    if (requiresPreSubmitPaymentStep) {
+      return [
+        ...baseSteps,
+        { id: "payment", title: "الدفع", kind: "PAYMENT" as const },
+      ];
+    }
+
+    return baseSteps;
+  }, [service, rulesResult.hiddenSteps, isResubmitMode, requiresPreSubmitPaymentStep]);
 
   const activeStep = wizardSteps[currentStepIdx];
 
-  // Auto-calculate dynamic service fee when entering the Review step
+  // Auto-calculate dynamic service fee when entering the Review or Payment step
   useEffect(() => {
     if (
       !service ||
       !session ||
       isResubmitMode ||
-      activeStep?.kind !== "REVIEW" ||
+      (activeStep?.kind !== "REVIEW" && activeStep?.kind !== "PAYMENT") ||
       !service.eligibilityRules?.serviceFee?.enabled
     ) {
       return;
@@ -317,25 +334,8 @@ export function DynamicServiceApplyWizard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [service?.id, activeStep?.kind, isResubmitMode]);
 
-  const prePaymentRequired = Boolean(
-    !isResubmitMode &&
-      feeQuote?.enabled &&
-      feeQuote.isPaid &&
-      feeQuote.amount > 0 &&
-      feeQuote.paymentTiming === "PAY_BEFORE_SUBMIT" &&
-      !prePaymentConfirmed
-  );
-
-  const handleConfirmPrePayment = () => {
-    setPrePaying(true);
-    setErrorMsg(null);
-    setTimeout(() => {
-      const ref = `PAY-${Math.floor(10000000 + Math.random() * 89999999)}`;
-      setPrePaymentRef(ref);
-      setPrePaymentConfirmed(true);
-      setPrePaying(false);
-    }, 650);
-  };
+  const isPaymentStepActive = activeStep?.kind === "PAYMENT";
+  const mergedPayAmount = Number(feeQuote?.amount ?? 0);
 
   const handleFieldChange = (key: string, value: unknown) => {
     const nextData = { ...formData, [key]: value };
@@ -563,10 +563,9 @@ export function DynamicServiceApplyWizard({
       setErrorMsg(rulesResult.errors[0].message);
       return;
     }
-    if (prePaymentRequired) {
-      setErrorMsg(
-        `لا يمكن إرسال الطلب إلا بعد سداد رسوم الخدمة (${feeQuote?.amount ?? 0} ر.س).`
-      );
+    const shouldPrePay = requiresPreSubmitPaymentStep && mergedPayAmount > 0;
+    if (requiresPreSubmitPaymentStep && feeLoading) {
+      setErrorMsg("جاري احتساب رسوم الخدمة، يرجى الانتظار لحظات...");
       return;
     }
 
@@ -622,7 +621,7 @@ export function DynamicServiceApplyWizard({
           applicant: session,
           formData: cleanFormData,
           draftId: activeDraftId || undefined,
-          prePaymentConfirmed,
+          prePaymentConfirmed: shouldPrePay || prePaymentConfirmed,
           paymentMethod: selectedPaymentMethod,
         }),
       });
@@ -632,6 +631,10 @@ export function DynamicServiceApplyWizard({
         return;
       }
       const created = (await res.json()) as ParsedRequest;
+      if (created.paymentRef) {
+        setPrePaymentRef(created.paymentRef);
+        setPrePaymentConfirmed(true);
+      }
       setSubmittedRequest(created);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
@@ -720,6 +723,22 @@ export function DynamicServiceApplyWizard({
               <div className="text-xs text-slate-500">الخدمة</div>
               <div className="font-semibold text-slate-800">{submittedRequest.serviceName}</div>
             </div>
+            {submittedRequest.paymentStatus === "PAID" && (
+              <>
+                <div>
+                  <div className="text-xs text-slate-500">الرقم المرجعي للدفع</div>
+                  <div className="font-mono font-extrabold text-[#0B4F32]">
+                    {submittedRequest.paymentRef || "—"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-500">المبلغ المدفوع</div>
+                  <div className="font-extrabold text-[#1B8354]">
+                    {Number(submittedRequest.paymentAmount ?? 0).toLocaleString("en-US")} ر.س
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
@@ -1474,72 +1493,14 @@ export function DynamicServiceApplyWizard({
                       )}
 
                       {feeQuote.paymentTiming === "PAY_BEFORE_SUBMIT" &&
-                        feeQuote.amount > 0 &&
-                        !prePaymentConfirmed && (
-                          <div className="pt-3 border-t border-amber-200 space-y-3">
-                            <div className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
-                              <Lock className="w-3.5 h-3.5" />
-                              اختر طريقة الدفع لإتمام السداد قبل إرسال الطلب (محاكي الدفع):
-                            </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                              {PAYMENT_METHODS.map((m) => {
-                                const active = selectedPaymentMethod === m.code;
-                                return (
-                                  <button
-                                    key={m.code}
-                                    type="button"
-                                    onClick={() => setSelectedPaymentMethod(m.code)}
-                                    className={`p-2.5 rounded-lg border text-right transition cursor-pointer ${
-                                      active
-                                        ? "bg-white border-[#1B8354] ring-1 ring-[#1B8354]/30"
-                                        : "bg-white/70 border-slate-200 hover:border-slate-300"
-                                    }`}
-                                  >
-                                    <div className="text-xs font-extrabold text-slate-900">
-                                      {m.labelAr}
-                                    </div>
-                                    <div className="text-[10px] font-mono text-slate-400">
-                                      {m.labelEn}
-                                    </div>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                            <div className="flex flex-wrap items-center justify-between gap-3">
-                              <span className="text-[11px] text-amber-800">
-                                سيتم توليد الرقم المرجعي وإتاحة طباعة الفاتورة الضريبية بعد السداد.
-                              </span>
-                              <button
-                                type="button"
-                                disabled={prePaying}
-                                onClick={handleConfirmPrePayment}
-                                className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-xs font-bold shadow-sm cursor-pointer disabled:opacity-60"
-                              >
-                                {prePaying ? (
-                                  <Loader2 className="w-4 h-4 animate-spin" />
-                                ) : (
-                                  <CreditCard className="w-4 h-4" />
-                                )}
-                                <span>
-                                  {prePaying
-                                    ? "جاري تأكيد السداد..."
-                                    : `تأكيد سداد ${feeQuote.amount} ر.س عبر ${PAYMENT_METHODS.find((m) => m.code === selectedPaymentMethod)?.labelAr || "مدى"}`}
-                                </span>
-                              </button>
-                            </div>
+                        feeQuote.amount > 0 && (
+                          <div className="pt-2 border-t border-amber-200 text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                            <CreditCard className="w-4 h-4 shrink-0" />
+                            <span>
+                              اضغط «التالي» للانتقال إلى خطوة <strong>الدفع</strong> وإتمام السداد وإرسال الطلب.
+                            </span>
                           </div>
                         )}
-
-                      {prePaymentConfirmed && prePaymentRef && (
-                        <div className="pt-2 border-t border-emerald-200 text-xs font-bold text-[#146C43] flex flex-wrap items-center gap-2">
-                          <CheckCircle2 className="w-4 h-4 shrink-0" />
-                          <span>
-                            تم تأكيد السداد عبر {getPaymentMethodLabel(selectedPaymentMethod)} — الرقم المرجعي:{" "}
-                            <span className="font-mono text-[#0B4F32]">{prePaymentRef}</span>.
-                            يمكنك الآن إرسال الطلب ثم طباعة الفاتورة الضريبية.
-                          </span>
-                        </div>
-                      )}
                     </div>
                   ) : null}
                 </div>
@@ -1591,6 +1552,140 @@ export function DynamicServiceApplyWizard({
           </div>
         )}
 
+        {/* Dedicated PAYMENT Step (added after REVIEW when service requires PAY_BEFORE_SUBMIT) */}
+        {activeStep?.kind === "PAYMENT" && (() => {
+          const vat = computeVatBreakdown(mergedPayAmount);
+          return (
+            <div className="space-y-6">
+              <div className="border-b border-slate-200 pb-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                    <CreditCard className="w-5 h-5 text-[#1B8354]" />
+                    الدفع الإلكتروني وإرسال الطلب
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    اختر طريقة الدفع المناسبة ثم اضغط زر «سداد وإرسال الطلب» لإتمام السداد وإرسال طلبك في خطوة واحدة.
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[#146C43] text-xs font-bold">
+                  <Lock className="w-3.5 h-3.5" />
+                  محاكي بوابة دفع آمن
+                </span>
+              </div>
+
+              {feeLoading ? (
+                <div className="p-8 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center gap-2 text-sm text-slate-600">
+                  <Loader2 className="w-5 h-5 animate-spin text-[#1B8354]" />
+                  <span>جاري احتساب رسوم الخدمة المستحقة...</span>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                  {/* Payment Method Selector */}
+                  <div className="lg:col-span-7 space-y-4">
+                    <div className="text-xs font-extrabold text-slate-800">
+                      1. اختر طريقة الدفع
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {PAYMENT_METHODS.map((m) => {
+                        const active = selectedPaymentMethod === m.code;
+                        return (
+                          <button
+                            key={m.code}
+                            type="button"
+                            onClick={() => setSelectedPaymentMethod(m.code)}
+                            className={`p-4 rounded-xl border-2 text-right transition cursor-pointer flex items-start gap-3 ${
+                              active
+                                ? "border-[#1B8354] bg-[#F0F7F4] shadow-xs"
+                                : "border-slate-200 bg-white hover:border-slate-300"
+                            }`}
+                          >
+                            <div
+                              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                                active
+                                  ? "bg-[#1B8354] text-white"
+                                  : "bg-slate-100 text-slate-600"
+                              }`}
+                            >
+                              <CreditCard className="w-5 h-5" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-extrabold text-sm text-slate-900">
+                                  {m.labelAr}
+                                </span>
+                                <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">
+                                  {m.badge}
+                                </span>
+                              </div>
+                              <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                                {m.labelEn}
+                              </div>
+                              <p className="text-[11px] text-slate-500 mt-1">
+                                {m.subtitle}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="rounded-xl bg-[#F0F7F4] border border-emerald-200 p-3.5 text-xs text-[#146C43] leading-relaxed">
+                      تم اختيار: <strong>{getPaymentMethodLabel(selectedPaymentMethod)}</strong>. عند الضغط على زر{" "}
+                      <strong>«سداد وإرسال الطلب»</strong> بالأسفل سيتم تأكيد السداد، وتوليد الرقم المرجعي، وإرسال الطلب، وإتاحة طباعة الفاتورة الضريبية فوراً.
+                    </div>
+                  </div>
+
+                  {/* Invoice & VAT Summary */}
+                  <div className="lg:col-span-5 rounded-2xl bg-slate-50 border border-slate-200 p-5 space-y-3 text-xs">
+                    <div className="font-extrabold text-sm text-slate-900 border-b border-slate-200 pb-2.5">
+                      ملخص الفاتورة الضريبية
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">الخدمة</span>
+                      <span className="font-bold text-slate-900 text-left max-w-[65%]">
+                        {service.name}
+                      </span>
+                    </div>
+                    {feeQuote?.sourceLabel && (
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">آلية الاحتساب</span>
+                        <span className="font-bold text-slate-800">
+                          {feeQuote.sourceLabel}
+                        </span>
+                      </div>
+                    )}
+                    <div className="pt-2 border-t border-slate-200 space-y-1.5">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">المبلغ قبل الضريبة</span>
+                        <span className="font-mono font-bold text-slate-800">
+                          {vat.subtotal.toLocaleString("en-US", { minimumFractionDigits: 2 })} ر.س
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">ضريبة القيمة المضافة (15%)</span>
+                        <span className="font-mono font-bold text-slate-800">
+                          {vat.vatAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} ر.س
+                        </span>
+                      </div>
+                      <div className="flex justify-between pt-2 border-t border-slate-200 text-sm">
+                        <span className="font-extrabold text-slate-900">الإجمالي المستحق</span>
+                        <span className="font-mono font-extrabold text-[#1B8354] text-lg">
+                          {vat.total.toLocaleString("en-US", { minimumFractionDigits: 2 })} ر.س
+                        </span>
+                      </div>
+                    </div>
+                    {feeQuote?.breakdown && (
+                      <p className="text-[11px] text-slate-500 pt-1">
+                        {feeQuote.breakdown}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {/* Bottom Wizard Navigation Bar (matching image_4.png & image_5.png) */}
         <div className="mt-12 pt-6 border-t border-slate-200 flex items-center justify-between gap-4">
           <button
@@ -1633,16 +1728,24 @@ export function DynamicServiceApplyWizard({
             ) : (
               <button
                 type="button"
-                disabled={submitting || prePaymentRequired}
+                disabled={submitting || (isPaymentStepActive && feeLoading)}
                 onClick={handleSubmit}
                 className="inline-flex items-center gap-2 px-7 py-2.5 rounded-md bg-[#1B8354] hover:bg-[#146C43] text-white text-sm font-bold shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
               >
-                {prePaymentRequired ? <Lock className="w-4 h-4" /> : <Send className="w-4 h-4" />}
+                {submitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : isPaymentStepActive ? (
+                  <CreditCard className="w-4 h-4" />
+                ) : (
+                  <Send className="w-4 h-4" />
+                )}
                 <span>
                   {submitting
-                    ? "جاري الإرسال والتنفيذ..."
-                    : prePaymentRequired
-                      ? "يلزم السداد قبل الإرسال"
+                    ? isPaymentStepActive
+                      ? "جاري السداد وإرسال الطلب..."
+                      : "جاري الإرسال والتنفيذ..."
+                    : isPaymentStepActive
+                      ? `سداد (${mergedPayAmount.toLocaleString("en-US")} ر.س) وإرسال الطلب`
                       : isResubmitMode
                         ? "إعادة إرسال الطلب"
                         : "إرسال الطلب"}
