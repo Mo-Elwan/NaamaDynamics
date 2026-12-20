@@ -25,6 +25,9 @@ import {
   Trash2,
   RotateCcw,
   Save,
+  Banknote,
+  CreditCard,
+  Lock,
 } from "lucide-react";
 import type {
   EligibilityCheckResponse,
@@ -103,6 +106,21 @@ export function DynamicServiceApplyWizard({
   const [submittedRequest, setSubmittedRequest] = useState<ParsedRequest | null>(null);
   const [eligibility, setEligibility] = useState<EligibilityCheckResponse | null>(null);
   const [eligibilityLoading, setEligibilityLoading] = useState(false);
+  const [feeQuote, setFeeQuote] = useState<{
+    isPaid: boolean;
+    enabled: boolean;
+    amount: number;
+    currency: string;
+    mode: string;
+    paymentTiming: "PAY_AFTER_SUBMIT" | "PAY_BEFORE_SUBMIT";
+    breakdown: string;
+    sourceLabel: string;
+    apiError?: string;
+  } | null>(null);
+  const [feeLoading, setFeeLoading] = useState(false);
+  const [prePaymentConfirmed, setPrePaymentConfirmed] = useState(false);
+  const [prePaymentRef, setPrePaymentRef] = useState<string | null>(null);
+  const [prePaying, setPrePaying] = useState(false);
   const onLoadRanRef = useRef(false);
   const fieldApiTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
@@ -260,6 +278,57 @@ export function DynamicServiceApplyWizard({
   }, [service, rulesResult.hiddenSteps, isResubmitMode]);
 
   const activeStep = wizardSteps[currentStepIdx];
+
+  // Auto-calculate dynamic service fee when entering the Review step
+  useEffect(() => {
+    if (
+      !service ||
+      !session ||
+      isResubmitMode ||
+      activeStep?.kind !== "REVIEW" ||
+      !service.eligibilityRules?.serviceFee?.enabled
+    ) {
+      return;
+    }
+    setFeeLoading(true);
+    fetch(`/api/services/${service.id}/calculate-fee`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        formData,
+        applicant: session,
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && typeof data.amount === "number") {
+          setFeeQuote(data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setFeeLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [service?.id, activeStep?.kind, isResubmitMode]);
+
+  const prePaymentRequired = Boolean(
+    !isResubmitMode &&
+      feeQuote?.enabled &&
+      feeQuote.isPaid &&
+      feeQuote.amount > 0 &&
+      feeQuote.paymentTiming === "PAY_BEFORE_SUBMIT" &&
+      !prePaymentConfirmed
+  );
+
+  const handleConfirmPrePayment = () => {
+    setPrePaying(true);
+    setErrorMsg(null);
+    setTimeout(() => {
+      const ref = `PAY-${Math.floor(10000000 + Math.random() * 89999999)}`;
+      setPrePaymentRef(ref);
+      setPrePaymentConfirmed(true);
+      setPrePaying(false);
+    }, 650);
+  };
 
   const handleFieldChange = (key: string, value: unknown) => {
     const nextData = { ...formData, [key]: value };
@@ -487,6 +556,12 @@ export function DynamicServiceApplyWizard({
       setErrorMsg(rulesResult.errors[0].message);
       return;
     }
+    if (prePaymentRequired) {
+      setErrorMsg(
+        `لا يمكن إرسال الطلب إلا بعد سداد رسوم الخدمة (${feeQuote?.amount ?? 0} ر.س).`
+      );
+      return;
+    }
 
     // Strip data belonging to sections/fields hidden by Business Rules
     const cleanFormData: Record<string, unknown> = { ...formData };
@@ -540,6 +615,7 @@ export function DynamicServiceApplyWizard({
           applicant: session,
           formData: cleanFormData,
           draftId: activeDraftId || undefined,
+          prePaymentConfirmed,
         }),
       });
       if (!res.ok) {
@@ -1303,6 +1379,118 @@ export function DynamicServiceApplyWizard({
               </div>
             ))}
 
+            {/* Dynamic Service Fee & Payment Card */}
+            {!isResubmitMode && service.eligibilityRules?.serviceFee?.enabled && (
+              <div className="pt-6 mt-6 border-t border-slate-200 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div className="lg:col-span-4">
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <Banknote className="w-4 h-4 text-violet-700" />
+                    رسوم الخدمة والسداد
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-1">
+                    المبلغ المحتسب آلياً حسب قواعد الخدمة وبيانات طلبك
+                  </p>
+                </div>
+                <div className="lg:col-span-8">
+                  {feeLoading ? (
+                    <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 flex items-center gap-2 text-xs text-slate-600">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#1B8354]" />
+                      جاري احتساب رسوم الخدمة...
+                    </div>
+                  ) : feeQuote ? (
+                    <div
+                      className={`p-4 rounded-xl border space-y-3 ${
+                        prePaymentConfirmed
+                          ? "bg-emerald-50/70 border-emerald-300"
+                          : feeQuote.paymentTiming === "PAY_BEFORE_SUBMIT" &&
+                              feeQuote.amount > 0
+                            ? "bg-amber-50/70 border-amber-300"
+                            : "bg-violet-50/50 border-violet-200"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div className="text-xs font-bold text-slate-600">
+                            {feeQuote.sourceLabel}
+                          </div>
+                          <div className="text-2xl font-extrabold text-slate-900 mt-0.5">
+                            {feeQuote.amount.toLocaleString("en-US")}{" "}
+                            <span className="text-sm font-bold text-slate-600">
+                              ر.س
+                            </span>
+                          </div>
+                        </div>
+                        <span
+                          className={`px-3 py-1 rounded-full text-[11px] font-bold border ${
+                            prePaymentConfirmed
+                              ? "bg-[#1B8354] text-white border-[#1B8354]"
+                              : feeQuote.paymentTiming === "PAY_BEFORE_SUBMIT"
+                                ? "bg-amber-100 text-amber-900 border-amber-300"
+                                : "bg-white text-violet-800 border-violet-200"
+                          }`}
+                        >
+                          {prePaymentConfirmed
+                            ? "تم السداد بنجاح"
+                            : feeQuote.paymentTiming === "PAY_BEFORE_SUBMIT"
+                              ? "مطلوب السداد قبل إرسال الطلب"
+                              : "السداد بعد إرسال الطلب (سداد)"}
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-slate-600">
+                        {feeQuote.breakdown}
+                      </p>
+
+                      {feeQuote.apiError && (
+                        <div className="text-xs text-rose-700 font-bold bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+                          {feeQuote.apiError}
+                        </div>
+                      )}
+
+                      {feeQuote.paymentTiming === "PAY_BEFORE_SUBMIT" &&
+                        feeQuote.amount > 0 &&
+                        !prePaymentConfirmed && (
+                          <div className="pt-2 border-t border-amber-200 flex flex-wrap items-center justify-between gap-3">
+                            <span className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                              <Lock className="w-3.5 h-3.5" />
+                              لا يمكن إرسال الطلب إلا بعد سداد الرسوم المستحقة.
+                            </span>
+                            <button
+                              type="button"
+                              disabled={prePaying}
+                              onClick={handleConfirmPrePayment}
+                              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-xs font-bold shadow-sm cursor-pointer disabled:opacity-60"
+                            >
+                              {prePaying ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <CreditCard className="w-4 h-4" />
+                              )}
+                              <span>
+                                {prePaying
+                                  ? "جاري تأكيد السداد..."
+                                  : `سداد الآن (${feeQuote.amount} ر.س)`}
+                              </span>
+                            </button>
+                          </div>
+                        )}
+
+                      {prePaymentConfirmed && prePaymentRef && (
+                        <div className="pt-2 border-t border-emerald-200 text-xs font-bold text-[#146C43] flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>
+                            تم تأكيد السداد — الرقم المرجعي:{" "}
+                            <span className="font-mono">{prePaymentRef}</span>.
+                            يمكنك الآن إرسال الطلب.
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            )}
+
             {/* Workflow Preview (External Beneficiary — hidden in resubmit mode & excludes internal WSO2/return steps) */}
             {!isResubmitMode && (() => {
               const visibleSteps = service.workflowSteps.filter(
@@ -1390,17 +1578,19 @@ export function DynamicServiceApplyWizard({
             ) : (
               <button
                 type="button"
-                disabled={submitting}
+                disabled={submitting || prePaymentRequired}
                 onClick={handleSubmit}
-                className="inline-flex items-center gap-2 px-7 py-2.5 rounded-md bg-[#1B8354] hover:bg-[#146C43] text-white text-sm font-bold shadow-sm disabled:opacity-60 transition cursor-pointer"
+                className="inline-flex items-center gap-2 px-7 py-2.5 rounded-md bg-[#1B8354] hover:bg-[#146C43] text-white text-sm font-bold shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
               >
-                <Send className="w-4 h-4" />
+                {prePaymentRequired ? <Lock className="w-4 h-4" /> : <Send className="w-4 h-4" />}
                 <span>
                   {submitting
                     ? "جاري الإرسال والتنفيذ..."
-                    : isResubmitMode
-                      ? "إعادة إرسال الطلب"
-                      : "إرسال الطلب"}
+                    : prePaymentRequired
+                      ? "يلزم السداد قبل الإرسال"
+                      : isResubmitMode
+                        ? "إعادة إرسال الطلب"
+                        : "إرسال الطلب"}
                 </span>
               </button>
             )}

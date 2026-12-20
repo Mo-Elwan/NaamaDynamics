@@ -287,9 +287,52 @@ export interface ServicePrerequisiteRule {
   customConditionAr?: string;
 }
 
+export type ServiceFeeCalculationMode =
+  | "FIXED"
+  | "FIELD_VALUE"
+  | "LOOKUP_TABLE"
+  | "API";
+
+export type ServicePaymentTiming =
+  | "PAY_AFTER_SUBMIT"
+  | "PAY_BEFORE_SUBMIT";
+
+export interface ServiceFeeMappingEntry {
+  value: string;
+  label?: string;
+  amount: number;
+}
+
+export interface ServiceFeeConfig {
+  enabled: boolean;
+  mode: ServiceFeeCalculationMode;
+  paymentTiming: ServicePaymentTiming;
+  currency?: string;
+  // FIXED
+  fixedAmount?: number;
+  // FIELD_VALUE (based on a form field)
+  sourceFieldKey?: string;
+  fieldInputMode?: "MAP" | "DIRECT_NUMBER" | "UNIT_RATE";
+  unitRate?: number;
+  fieldValueMap?: ServiceFeeMappingEntry[];
+  defaultAmount?: number;
+  // LOOKUP_TABLE (pick a LookupTable + screen field + amount per item code)
+  lookupTableCode?: string;
+  lookupFieldKey?: string;
+  lookupAmountMap?: Record<string, number>;
+  // API (calculate fee via WSO2 connector / endpoint)
+  apiConnectorId?: string;
+  apiEndpointPath?: string;
+  apiHttpMethod?: "POST" | "GET";
+  apiRequestBodyTemplate?: string;
+  apiResponseAmountPath?: string;
+  apiDescription?: string;
+}
+
 export interface ServiceEligibilityConfig {
   generalRules: ServiceGeneralRuleBinding[];
   prerequisiteService?: ServicePrerequisiteRule;
+  serviceFee?: ServiceFeeConfig;
 }
 
 export interface GeneralRuleTypeConfig {

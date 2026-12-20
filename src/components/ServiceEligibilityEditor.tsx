@@ -15,6 +15,7 @@ import {
 import {
   BENEFICIARY_LABELS,
   type BeneficiaryType,
+  type FormStep,
   type GeneralRuleItem,
   type ServiceEligibilityConfig,
   type ServiceGeneralRuleBinding,
@@ -23,12 +24,24 @@ import {
   COMMON_ISIC_PRESETS,
   NATIONALITY_OPTIONS,
 } from "@/lib/general-rules-helper";
+import { ServiceFeeRulesEditor } from "./ServiceFeeRulesEditor";
 
 interface ServiceEligibilityEditorProps {
   currentServiceId?: string;
   beneficiaryTypes: BeneficiaryType[];
   value: ServiceEligibilityConfig;
   onChange: (next: ServiceEligibilityConfig) => void;
+  feesText?: string;
+  formSchema?: FormStep[];
+  lookupTables?: Array<{ code: string; name: string; parentTableCode?: string | null }>;
+  connectors?: Array<{
+    id: string;
+    name: string;
+    endpointPath: string;
+    httpMethod: string;
+    requestTemplate: string;
+  }>;
+  onJumpToCardFees?: () => void;
 }
 
 export function ServiceEligibilityEditor({
@@ -36,6 +49,11 @@ export function ServiceEligibilityEditor({
   beneficiaryTypes,
   value,
   onChange,
+  feesText = "مجاناً",
+  formSchema = [],
+  lookupTables = [],
+  connectors = [],
+  onJumpToCardFees,
 }: ServiceEligibilityEditorProps) {
   const [rules, setRules] = useState<GeneralRuleItem[]>([]);
   const [allServices, setAllServices] = useState<
@@ -596,6 +614,17 @@ export function ServiceEligibilityEditor({
           </div>
         )}
       </div>
+
+      {/* 3. Service Fee & Payment Timing Rules (shown when service is paid / non-free) */}
+      <ServiceFeeRulesEditor
+        feesText={feesText}
+        formSchema={formSchema}
+        lookupTables={lookupTables}
+        connectors={connectors}
+        value={value.serviceFee}
+        onChange={(nextFee) => onChange({ ...value, serviceFee: nextFee })}
+        onJumpToCardFees={onJumpToCardFees}
+      />
     </div>
   );
 }

@@ -2,6 +2,7 @@ import type {
   BeneficiaryType,
   GeneralRuleItem,
   ServiceEligibilityConfig,
+  ServiceFeeConfig,
   ServiceGeneralRuleBinding,
 } from "./types";
 
@@ -142,5 +143,198 @@ export function buildServiceConditionLines(
     }
   }
 
+  if (config.serviceFee?.enabled) {
+    const timingLabel =
+      config.serviceFee.paymentTiming === "PAY_BEFORE_SUBMIT"
+        ? "يجب سداد الرسوم قبل إرسال الطلب"
+        : "يُسمح بإرسال الطلب ثم سداد الرسوم لاحقاً عبر سداد";
+    lines.push(
+      `الرسوم (${SERVICE_FEE_MODE_LABELS[config.serviceFee.mode] || config.serviceFee.mode}): ${timingLabel}.`
+    );
+  }
+
   return lines;
 }
+
+export const SERVICE_FEE_MODE_LABELS: Record<ServiceFeeConfig["mode"], string> = {
+  FIXED: "مبلغ ثابت",
+  FIELD_VALUE: "معتمد على حقل في الشاشة",
+  LOOKUP_TABLE: "معتمد على جدول ترميز",
+  API: "احتساب آلي عبر API",
+};
+
+export const SERVICE_PAYMENT_TIMING_LABELS: Record<
+  ServiceFeeConfig["paymentTiming"],
+  string
+> = {
+  PAY_AFTER_SUBMIT: "يرسل الطلب أولاً ثم يسدد الرسوم",
+  PAY_BEFORE_SUBMIT: "لا يرسل الطلب إلا بعد السداد",
+};
+
+export function isPaidServiceFees(feesText?: string | null): boolean {
+  const clean = (feesText || "").trim().toLowerCase();
+  if (!clean) return false;
+  if (
+    clean === "مجاناً" ||
+    clean === "مجاني" ||
+    clean === "مجانا" ||
+    clean === "free" ||
+    clean === "0" ||
+    clean === "0 ريال" ||
+    clean === "0 ر.س"
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export interface ComputedFeeResult {
+  isPaid: boolean;
+  enabled: boolean;
+  amount: number;
+  currency: string;
+  mode: ServiceFeeConfig["mode"];
+  paymentTiming: ServiceFeeConfig["paymentTiming"];
+  breakdown: string;
+  sourceLabel: string;
+}
+
+export function computeServiceFeeLocally(
+  feeConfig: ServiceFeeConfig | undefined,
+  formData: Record<string, unknown> = {},
+  feesText?: string | null
+): ComputedFeeResult {
+  const isPaid = isPaidServiceFees(feesText) || Boolean(feeConfig?.enabled);
+  const currency = feeConfig?.currency || "SAR";
+  const paymentTiming: ServiceFeeConfig["paymentTiming"] =
+    feeConfig?.paymentTiming === "PAY_BEFORE_SUBMIT"
+      ? "PAY_BEFORE_SUBMIT"
+      : "PAY_AFTER_SUBMIT";
+
+  if (!feeConfig || !feeConfig.enabled || !isPaid) {
+    return {
+      isPaid: isPaidServiceFees(feesText),
+      enabled: Boolean(feeConfig?.enabled),
+      amount: 0,
+      currency,
+      mode: feeConfig?.mode || "FIXED",
+      paymentTiming,
+      breakdown: "الخدمة مجانية أو لم يتم تفعيل قواعد احتساب الرسوم.",
+      sourceLabel: SERVICE_FEE_MODE_LABELS[feeConfig?.mode || "FIXED"],
+    };
+  }
+
+  const mode = feeConfig.mode;
+  const fallback = Number(feeConfig.defaultAmount ?? 0) || 0;
+
+  if (mode === "FIXED") {
+    const amount = Math.max(0, Number(feeConfig.fixedAmount ?? 0) || 0);
+    return {
+      isPaid: true,
+      enabled: true,
+      amount,
+      currency,
+      mode,
+      paymentTiming,
+      breakdown: `رسوم ثابتة للخدمة (${amount} ر.س).`,
+      sourceLabel: SERVICE_FEE_MODE_LABELS.FIXED,
+    };
+  }
+
+  if (mode === "FIELD_VALUE") {
+    const key = (feeConfig.sourceFieldKey || "").trim();
+    const rawVal = key ? formData[key] : undefined;
+    const strVal = rawVal === undefined || rawVal === null ? "" : String(rawVal).trim();
+    const inputMode = feeConfig.fieldInputMode || "MAP";
+
+    if (inputMode === "DIRECT_NUMBER") {
+      const numVal = Number(rawVal);
+      const amount = Number.isFinite(numVal) && numVal >= 0 ? numVal : fallback;
+      return {
+        isPaid: true,
+        enabled: true,
+        amount,
+        currency,
+        mode,
+        paymentTiming,
+        breakdown: key
+          ? `تم أخذ المبلغ مباشرة من الحقل (${key}) = ${amount} ر.س.`
+          : `لم يتم تحديد حقل المصدر بعد (القيمة الافتراضية: ${amount} ر.س).`,
+        sourceLabel: SERVICE_FEE_MODE_LABELS.FIELD_VALUE,
+      };
+    }
+
+    if (inputMode === "UNIT_RATE") {
+      const numVal = Number(rawVal);
+      const rate = Number(feeConfig.unitRate ?? 0) || 0;
+      const qty = Number.isFinite(numVal) && numVal >= 0 ? numVal : 0;
+      const amount = Math.round(qty * rate * 100) / 100;
+      return {
+        isPaid: true,
+        enabled: true,
+        amount,
+        currency,
+        mode,
+        paymentTiming,
+        breakdown: `العدد (${qty}) × سعر الوحدة (${rate} ر.س) = ${amount} ر.س.`,
+        sourceLabel: SERVICE_FEE_MODE_LABELS.FIELD_VALUE,
+      };
+    }
+
+    const entries = feeConfig.fieldValueMap || [];
+    const matched = entries.find(
+      (e) =>
+        e.value.trim() === strVal ||
+        (e.label && e.label.trim() === strVal)
+    );
+    const amount = matched ? Math.max(0, Number(matched.amount) || 0) : fallback;
+    return {
+      isPaid: true,
+      enabled: true,
+      amount,
+      currency,
+      mode,
+      paymentTiming,
+      breakdown: matched
+        ? `حسب الاختيار (${matched.label || matched.value}) = ${amount} ر.س.`
+        : strVal
+          ? `القيمة (${strVal}) غير مدرجة في الجدول — تم تطبيق المبلغ الافتراضي (${amount} ر.س).`
+          : `لم يتم اختيار قيمة في الحقل (${key || "—"}) — المبلغ الافتراضي (${amount} ر.س).`,
+      sourceLabel: SERVICE_FEE_MODE_LABELS.FIELD_VALUE,
+    };
+  }
+
+  if (mode === "LOOKUP_TABLE") {
+    const key = (feeConfig.lookupFieldKey || "").trim();
+    const rawVal = key ? formData[key] : undefined;
+    const strVal = rawVal === undefined || rawVal === null ? "" : String(rawVal).trim();
+    const map = feeConfig.lookupAmountMap || {};
+    const hasExact = strVal && Object.prototype.hasOwnProperty.call(map, strVal);
+    const amount = hasExact ? Math.max(0, Number(map[strVal]) || 0) : fallback;
+    return {
+      isPaid: true,
+      enabled: true,
+      amount,
+      currency,
+      mode,
+      paymentTiming,
+      breakdown: hasExact
+        ? `حسب بند جدول الترميز (${strVal}) = ${amount} ر.س.`
+        : `المبلغ الافتراضي لجدول الترميز (${feeConfig.lookupTableCode || "—"}) = ${amount} ر.س.`,
+      sourceLabel: SERVICE_FEE_MODE_LABELS.LOOKUP_TABLE,
+    };
+  }
+
+  // API mode must be resolved on the server via calculateServiceFee()
+  return {
+    isPaid: true,
+    enabled: true,
+    amount: fallback,
+    currency,
+    mode,
+    paymentTiming,
+    breakdown: "يتم احتساب المبلغ آلياً عبر نقطة التكامل (API).",
+    sourceLabel: SERVICE_FEE_MODE_LABELS.API,
+  };
+}
+

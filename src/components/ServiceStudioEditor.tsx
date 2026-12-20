@@ -825,8 +825,64 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
                     <input
                       value={fees}
                       onChange={(e) => setFees(e.target.value)}
+                      placeholder="مجاناً أو 250 ريال أو حسب نوع الطلب"
                       className="w-full px-3 py-2 rounded-lg border border-slate-300"
                     />
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setFees("مجاناً")}
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                          fees.trim() === "مجاناً" || fees.trim() === ""
+                            ? "bg-[#1B8354] text-white border-[#1B8354]"
+                            : "bg-white text-slate-600 border-slate-200"
+                        }`}
+                      >
+                        مجاناً
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (fees.trim() === "مجاناً" || fees.trim() === "") {
+                            setFees("برسوم (تُحتسب حسب قواعد الخدمة)");
+                          }
+                          setEligibilityRules((prev) => ({
+                            ...prev,
+                            serviceFee: prev.serviceFee || {
+                              enabled: true,
+                              mode: "FIXED",
+                              paymentTiming: "PAY_AFTER_SUBMIT",
+                              currency: "SAR",
+                              fixedAmount: 250,
+                              fieldInputMode: "MAP",
+                              unitRate: 50,
+                              fieldValueMap: [],
+                              defaultAmount: 0,
+                              lookupAmountMap: {},
+                              apiEndpointPath: "/api/mock-wso2/calculate-fee",
+                              apiHttpMethod: "POST",
+                              apiResponseAmountPath: "data.feeAmount",
+                            },
+                          }));
+                        }}
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                          fees.trim() !== "مجاناً" && fees.trim() !== ""
+                            ? "bg-violet-700 text-white border-violet-700"
+                            : "bg-white text-slate-600 border-slate-200"
+                        }`}
+                      >
+                        برسوم
+                      </button>
+                      {fees.trim() !== "مجاناً" && fees.trim() !== "" && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab("rules")}
+                          className="text-[10px] font-bold text-violet-700 hover:underline cursor-pointer"
+                        >
+                          ضبط مبلغ الرسوم في القواعد العامة ←
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1.5">الوسوم (مفصولة بفاصلة)</label>
@@ -1918,6 +1974,11 @@ export function ServiceStudioEditor({ serviceId }: { serviceId?: string }) {
               beneficiaryTypes={beneficiaryTypes}
               value={eligibilityRules}
               onChange={setEligibilityRules}
+              feesText={fees}
+              formSchema={formSchema}
+              lookupTables={lookupTables}
+              connectors={connectors}
+              onJumpToCardFees={() => setActiveTab("card")}
             />
 
             <AdvancedRulesEditor

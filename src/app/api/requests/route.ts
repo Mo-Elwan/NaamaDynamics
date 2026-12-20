@@ -5,6 +5,7 @@ import { advanceWorkflow } from "@/lib/workflow-engine";
 import { unpackFormSchema } from "@/lib/rules-engine";
 import { executeServerApiRules } from "@/lib/server-api-rules";
 import { dispatchStageNotifications } from "@/lib/notification-engine";
+import { calculateServiceFeeServer } from "@/lib/fee-calculator";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -45,7 +46,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { serviceId, applicant, formData, isDraft, draftId } = body;
+    const { serviceId, applicant, formData, isDraft, draftId, prePaymentConfirmed } = body;
 
     const service = await prisma.service.findUnique({
       where: { id: serviceId },
@@ -198,11 +199,54 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // 1b. Service Fee Rule Check (PAY_BEFORE_SUBMIT vs PAY_AFTER_SUBMIT)
+    const feeResult = await calculateServiceFeeServer({
+      service,
+      formData: formData || {},
+      applicant: applicant || {},
+    });
+    const hasBillableFee = feeResult.enabled && feeResult.isPaid && feeResult.amount > 0;
+    if (
+      hasBillableFee &&
+      feeResult.paymentTiming === "PAY_BEFORE_SUBMIT" &&
+      !prePaymentConfirmed
+    ) {
+      return NextResponse.json(
+        {
+          error: `لا يمكن إرسال الطلب إلا بعد سداد رسوم الخدمة (${feeResult.amount} ر.س).`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const generatedInvoiceNo = hasBillableFee
+      ? `SDD-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 899999)}`
+      : null;
+    const generatedPaymentRef =
+      hasBillableFee && feeResult.paymentTiming === "PAY_BEFORE_SUBMIT" && prePaymentConfirmed
+        ? `PAY-${Math.floor(10000000 + Math.random() * 89999999)}`
+        : null;
+    const paidAtDate = generatedPaymentRef ? new Date() : null;
+    const initialBeneficiaryStatus =
+      hasBillableFee && feeResult.paymentTiming === "PAY_AFTER_SUBMIT"
+        ? "AWAITING_PAYMENT"
+        : "UNDER_REVIEW";
+
     const requestNumber = String(Math.floor(100000 + Math.random() * 899999));
 
     // If service uses a State-Machine Workflow, initialize at its start stage
     const smStages = service.workflow?.stages || [];
     const startStage = smStages.find((s) => s.isStart) || smStages[0];
+
+    const paymentDbFields = hasBillableFee
+      ? {
+          paymentAmount: feeResult.amount,
+          paymentInvoiceNo: generatedInvoiceNo,
+          paymentStatus: generatedPaymentRef ? "PAID" : "UNPAID",
+          paymentRef: generatedPaymentRef,
+          paidAt: paidAtDate,
+        }
+      : {};
 
     const created = draftId
       ? await prisma.serviceRequest.update({
@@ -216,8 +260,9 @@ export async function POST(request: NextRequest) {
             currentStageCode: startStage?.code || null,
             currentStageName: startStage?.nameAr || null,
             status: "IN_PROGRESS",
-            beneficiaryStatus: "UNDER_REVIEW",
+            beneficiaryStatus: initialBeneficiaryStatus,
             termsAcceptedAt: new Date(),
+            ...paymentDbFields,
           },
         })
       : await prisma.serviceRequest.create({
@@ -243,7 +288,8 @@ export async function POST(request: NextRequest) {
             currentStageCode: startStage?.code || null,
             currentStageName: startStage?.nameAr || null,
             status: "IN_PROGRESS",
-            beneficiaryStatus: "UNDER_REVIEW",
+            beneficiaryStatus: initialBeneficiaryStatus,
+            ...paymentDbFields,
           },
         });
 
@@ -259,6 +305,28 @@ export async function POST(request: NextRequest) {
         comment: "تم تقديم الطلب بنجاح والموافقة على اتفاقية الاستخدام عبر نفاذ.",
       },
     });
+
+    if (hasBillableFee && generatedPaymentRef) {
+      await prisma.requestLog.create({
+        data: {
+          requestId: created.id,
+          stepIndex: -1,
+          stepName: "سداد رسوم الخدمة (قبل الإرسال)",
+          stepType: "WSO2",
+          actorName: applicant.fullName,
+          actorRole: `مستفيد (${applicant.accountType})`,
+          action: "PAYMENT_VERIFIED",
+          comment: `تم سداد فاتورة سداد رقم ${generatedInvoiceNo} بمبلغ ${feeResult.amount} ر.س قبل إرسال الطلب (${feeResult.breakdown}).`,
+          payloadSnapshot: JSON.stringify({
+            invoiceNo: generatedInvoiceNo,
+            amount: feeResult.amount,
+            paymentRef: generatedPaymentRef,
+            mode: feeResult.mode,
+            paid: true,
+          }),
+        },
+      });
+    }
 
     // Log BEFORE_SUBMIT API executions
     for (const apiLog of beforeApiRes.logs) {

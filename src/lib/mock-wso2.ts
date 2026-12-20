@@ -321,6 +321,38 @@ export async function dispatchMockWso2(
     };
   }
 
+  if (normalized.includes("calculate-fee") || normalized.includes("fee-quote")) {
+    const rawCount =
+      Number(
+        payload.count ??
+          payload.quantity ??
+          payload.area ??
+          payload.animalCount ??
+          payload.heads ??
+          1
+      ) || 1;
+    const baseFee = Number(payload.baseFee ?? 150) || 150;
+    const unitPrice = 50;
+    const computed = Math.max(0, Math.round(baseFee + Math.max(0, rawCount - 1) * unitPrice));
+    return {
+      ok: true,
+      statusCode: 200,
+      gateway: "WSO2 API Manager 4.3 -> MEWA Revenue & Fees Engine",
+      latencyMs: Date.now() - start,
+      body: {
+        success: true,
+        transactionId: `WSO2-FEE-${Math.floor(100000 + Math.random() * 900000)}`,
+        data: {
+          feeAmount: computed,
+          amount: computed,
+          currency: "SAR",
+          breakdown: `رسم أساسي (${baseFee} ر.س) + معامل العدد (${rawCount})`,
+          status: "تم احتساب رسوم الخدمة بنجاح",
+        },
+      },
+    };
+  }
+
   // Generic dynamic WSO2 mock response for any custom endpoint defined by Admin
   return {
     ok: true,
