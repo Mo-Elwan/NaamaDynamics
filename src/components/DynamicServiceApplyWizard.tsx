@@ -742,42 +742,47 @@ export function DynamicServiceApplyWizard({
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            {submittedRequest.beneficiaryStatus === "AWAITING_PAYMENT" && (
-              <Link
-                href={`/requests/${submittedRequest.id}/pay`}
-                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-violet-700 hover:bg-violet-800 text-white text-sm font-bold transition shadow-sm"
-              >
-                <CreditCard className="w-4 h-4" />
-                <span>سداد رسوم الخدمة الآن (محاكي الدفع)</span>
-              </Link>
+            {submittedRequest.paymentStatus === "PAID" ? (
+              <>
+                <Link
+                  href={`/requests/${submittedRequest.id}/invoice`}
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-sm font-bold transition shadow-sm"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>تحميل الفاتورة</span>
+                </Link>
+                <Link
+                  href="/my-requests"
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-bold transition"
+                >
+                  <span>طلباتي</span>
+                </Link>
+              </>
+            ) : (
+              <>
+                {submittedRequest.beneficiaryStatus === "AWAITING_PAYMENT" && (
+                  <Link
+                    href={`/requests/${submittedRequest.id}/pay`}
+                    className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-violet-700 hover:bg-violet-800 text-white text-sm font-bold transition shadow-sm"
+                  >
+                    <CreditCard className="w-4 h-4" />
+                    <span>سداد رسوم الخدمة الآن (محاكي الدفع)</span>
+                  </Link>
+                )}
+                <Link
+                  href={`/requests/${submittedRequest.id}`}
+                  className="px-6 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-sm font-bold transition"
+                >
+                  متابعة تفاصيل الطلب
+                </Link>
+                <Link
+                  href="/my-requests"
+                  className="px-5 py-2.5 rounded-lg border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50"
+                >
+                  طلباتي
+                </Link>
+              </>
             )}
-            {submittedRequest.paymentStatus === "PAID" && (
-              <Link
-                href={`/requests/${submittedRequest.id}/invoice`}
-                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#182A36] hover:bg-slate-800 text-white text-sm font-bold transition shadow-sm"
-              >
-                <FileText className="w-4 h-4" />
-                <span>طباعة الفاتورة الضريبية</span>
-              </Link>
-            )}
-            <Link
-              href={`/requests/${submittedRequest.id}`}
-              className="px-6 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-sm font-bold transition"
-            >
-              متابعة تفاصيل الطلب والمسار
-            </Link>
-            <Link
-              href="/employee"
-              className="px-5 py-2.5 rounded-lg bg-[#182A36] hover:bg-slate-800 text-white text-sm font-semibold transition"
-            >
-              معالجة الطلب من بوابة الموظف
-            </Link>
-            <Link
-              href="/my-requests"
-              className="px-5 py-2.5 rounded-lg border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50"
-            >
-              الذهاب إلى طلباتي
-            </Link>
           </div>
         </div>
       </div>

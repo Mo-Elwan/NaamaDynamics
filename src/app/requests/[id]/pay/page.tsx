@@ -228,16 +228,16 @@ export default function RequestPaymentSimulatorPage() {
               <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
                 <Link
                   href={`/requests/${reqData.id}/invoice`}
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#182A36] hover:bg-slate-800 text-white text-sm font-bold shadow-sm transition"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span>عرض وطباعة الفاتورة الضريبية</span>
-                </Link>
-                <Link
-                  href={`/requests/${reqData.id}`}
                   className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#1B8354] hover:bg-[#146C43] text-white text-sm font-bold shadow-sm transition"
                 >
-                  <span>متابعة تفاصيل الطلب</span>
+                  <Printer className="w-4 h-4" />
+                  <span>تحميل الفاتورة</span>
+                </Link>
+                <Link
+                  href="/my-requests"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-bold transition"
+                >
+                  <span>طلباتي</span>
                 </Link>
               </div>
             </div>
