@@ -46,7 +46,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { serviceId, applicant, formData, isDraft, draftId, prePaymentConfirmed } = body;
+    const { serviceId, applicant, formData, isDraft, draftId, prePaymentConfirmed, paymentMethod } = body;
 
     const service = await prisma.service.findUnique({
       where: { id: serviceId },
@@ -321,6 +321,7 @@ export async function POST(request: NextRequest) {
             invoiceNo: generatedInvoiceNo,
             amount: feeResult.amount,
             paymentRef: generatedPaymentRef,
+            paymentMethod: paymentMethod || "MADA",
             mode: feeResult.mode,
             paid: true,
           }),

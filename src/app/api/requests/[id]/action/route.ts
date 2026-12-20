@@ -28,6 +28,7 @@ export async function POST(
       updatedFormData,
       stageFormValues,
       paymentAmount,
+      paymentMethod,
     } = body;
 
     const reqRecord = await prisma.serviceRequest.findUnique({
@@ -391,6 +392,14 @@ export async function POST(
 
       const paymentRef = `PAY-${Math.floor(10000000 + Math.random() * 89999999)}`;
       const paidAt = new Date();
+      const methodLabel =
+        paymentMethod === "MADA"
+          ? "بطاقة مدى"
+          : paymentMethod === "CARD"
+            ? "بطاقة ائتمانية (Visa / Mastercard)"
+            : paymentMethod === "APPLE_PAY"
+              ? "Apple Pay"
+              : "نظام سداد (SADAD)";
 
       await prisma.requestLog.create({
         data: {
@@ -401,11 +410,13 @@ export async function POST(
           actorName: reqRecord.applicantName,
           actorRole: `مستفيد (${reqRecord.applicantType})`,
           action: "PAYMENT_VERIFIED",
-          comment: `تم سداد الفاتورة رقم ${reqRecord.paymentInvoiceNo || "—"} بمبلغ ${reqRecord.paymentAmount ?? 0} ريال بنجاح (مرجع: ${paymentRef}) وإعادة الطلب للموظف لاستكمال المعالجة.`,
+          comment: `تم سداد الفاتورة رقم ${reqRecord.paymentInvoiceNo || "—"} بمبلغ ${reqRecord.paymentAmount ?? 0} ريال عبر ${methodLabel} بنجاح (مرجع: ${paymentRef}) وإعادة الطلب للموظف لاستكمال المعالجة.`,
           payloadSnapshot: JSON.stringify({
             invoiceNo: reqRecord.paymentInvoiceNo,
             amount: reqRecord.paymentAmount,
             paymentRef,
+            paymentMethod: paymentMethod || "SADAD",
+            paymentMethodLabel: methodLabel,
             paid: true,
             verifiedAt: paidAt.toISOString(),
           }),

@@ -1012,15 +1012,13 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => runAction("CONFIRM_PAYMENT")}
-                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                <Link
+                  href={`/requests/${reqData.id}/pay`}
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#1B8354] hover:bg-[#146C43] text-white text-xs font-bold transition shadow-xs"
                 >
                   <CreditCard className="w-4 h-4" />
-                  <span>{busy ? "جاري التحقق من السداد..." : "سداد إلكتروني الآن والتحقق من الدفع"}</span>
-                </button>
+                  <span>سداد الرسوم الآن (محاكي الدفع)</span>
+                </Link>
                 <button
                   type="button"
                   disabled={busy}
@@ -1028,9 +1026,46 @@ export function RequestDetailView({ mode }: { mode: "admin" | "beneficiary" }) {
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-violet-300 bg-white hover:bg-violet-100 text-violet-900 text-xs font-bold transition cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw className="w-4 h-4" />
-                  <span>التحقق من حالة السداد (سداد / WSO2)</span>
+                  <span>التحقق السريع من السداد (سداد / WSO2)</span>
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* EXTERNAL BENEFICIARY: PAID RECEIPT & TAX INVOICE CARD */}
+          {!isAdmin && reqData.paymentStatus === "PAID" && (
+            <div className="bg-[#F0F7F4] border border-emerald-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#1B8354] text-white flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-5 h-5" />
+                </div>
+                <div className="space-y-0.5 text-xs">
+                  <div className="font-extrabold text-[#0B4F32] text-sm">
+                    تم سداد رسوم الخدمة ({reqData.paymentAmount ?? 0} ر.س)
+                  </div>
+                  <div className="text-slate-600">
+                    الرقم المرجعي للدفع:{" "}
+                    <span className="font-mono font-extrabold text-slate-900">
+                      {reqData.paymentRef || "—"}
+                    </span>
+                    {reqData.paymentInvoiceNo && (
+                      <>
+                        {" "}• رقم الفاتورة:{" "}
+                        <span className="font-mono font-bold text-slate-800">
+                          {reqData.paymentInvoiceNo}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <Link
+                href={`/requests/${reqData.id}/invoice`}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#182A36] hover:bg-slate-800 text-white text-xs font-bold transition"
+              >
+                <FileText className="w-4 h-4" />
+                <span>طباعة الفاتورة الضريبية</span>
+              </Link>
             </div>
           )}
 
