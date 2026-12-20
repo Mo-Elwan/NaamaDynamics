@@ -517,6 +517,175 @@ export function ServiceEligibilityEditor({
                     </div>
                   );
                 })()}
+
+                {checked && rule.paramType === "DRAFT_EXPIRATION" && (() => {
+                  const expireDays = Math.max(
+                    1,
+                    Number(b?.draftExpireDays ?? rule.defaultParams?.draftExpireDays ?? 30) || 30
+                  );
+                  const notifyBefore =
+                    b?.notifyBeforeDraftDelete !== undefined
+                      ? Boolean(b.notifyBeforeDraftDelete)
+                      : Boolean(rule.defaultParams?.notifyBeforeDraftDelete ?? true);
+                  const maxNotifyDays = Math.max(1, expireDays - 1);
+                  const notifyDays = Math.max(
+                    1,
+                    Math.min(
+                      maxNotifyDays,
+                      Number(
+                        b?.notifyBeforeDraftDeleteDays ??
+                          rule.defaultParams?.notifyBeforeDraftDeleteDays ??
+                          3
+                      ) || 3
+                    )
+                  );
+                  return (
+                    <div className="pr-6 pt-2.5 border-t border-emerald-200/60 space-y-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="font-bold text-slate-700">
+                          حذف المسودة تلقائياً إذا تجاوزت:
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={365}
+                          value={expireDays}
+                          onChange={(e) => {
+                            const nextExpire = Math.max(
+                              1,
+                              Math.min(365, Number(e.target.value) || 1)
+                            );
+                            upsertBinding(rule, {
+                              draftExpireDays: nextExpire,
+                              notifyBeforeDraftDeleteDays: Math.min(
+                                notifyDays,
+                                Math.max(1, nextExpire - 1)
+                              ),
+                            });
+                          }}
+                          className="w-20 px-2.5 py-1 rounded-lg border border-slate-300 bg-white font-bold text-center"
+                        />
+                        <span className="text-slate-600 font-bold">يوم</span>
+                        <div className="flex items-center gap-1">
+                          {[7, 14, 30, 60, 90].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() =>
+                                upsertBinding(rule, {
+                                  draftExpireDays: preset,
+                                  notifyBeforeDraftDeleteDays: Math.min(
+                                    notifyDays,
+                                    Math.max(1, preset - 1)
+                                  ),
+                                })
+                              }
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                                expireDays === preset
+                                  ? "bg-[#1B8354] text-white"
+                                  : "bg-white border border-slate-200 text-slate-600"
+                              }`}
+                            >
+                              {preset}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        <label className="inline-flex items-center gap-1.5 cursor-pointer font-bold text-slate-800">
+                          <input
+                            type="checkbox"
+                            checked={notifyBefore}
+                            onChange={(e) =>
+                              upsertBinding(rule, {
+                                notifyBeforeDraftDelete: e.target.checked,
+                                draftExpireDays: expireDays,
+                                notifyBeforeDraftDeleteDays: notifyDays,
+                              })
+                            }
+                            className="accent-[#1B8354] w-4 h-4"
+                          />
+                          <span>إرسال تنبيه للمستفيد قبل الحذف</span>
+                        </label>
+
+                        {notifyBefore && expireDays > 1 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-slate-600">قبل الحذف بـ</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={maxNotifyDays}
+                              value={notifyDays}
+                              onChange={(e) => {
+                                const nextNotify = Math.max(
+                                  1,
+                                  Math.min(maxNotifyDays, Number(e.target.value) || 1)
+                                );
+                                upsertBinding(rule, {
+                                  notifyBeforeDraftDelete: true,
+                                  draftExpireDays: expireDays,
+                                  notifyBeforeDraftDeleteDays: nextNotify,
+                                });
+                              }}
+                              className="w-16 px-2 py-1 rounded-lg border border-slate-300 bg-white font-bold text-center"
+                            />
+                            <span className="text-slate-600 font-bold">يوم</span>
+                            <div className="flex items-center gap-1">
+                              {[1, 3, 5, 7]
+                                .filter((p) => p <= maxNotifyDays)
+                                .map((preset) => (
+                                  <button
+                                    key={preset}
+                                    type="button"
+                                    onClick={() =>
+                                      upsertBinding(rule, {
+                                        notifyBeforeDraftDelete: true,
+                                        draftExpireDays: expireDays,
+                                        notifyBeforeDraftDeleteDays: preset,
+                                      })
+                                    }
+                                    className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                                      notifyDays === preset
+                                        ? "bg-amber-600 text-white"
+                                        : "bg-white border border-slate-200 text-slate-600"
+                                    }`}
+                                  >
+                                    {preset}
+                                  </button>
+                                ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="text-[11px] rounded-lg px-2.5 py-1.5 bg-white/80 border border-emerald-200 text-slate-600">
+                        {notifyBefore && expireDays > 1 ? (
+                          <span>
+                            سيتم إرسال تنبيه للمستفيد بعد{" "}
+                            <strong className="text-amber-700">
+                              {expireDays - notifyDays} يوم
+                            </strong>{" "}
+                            من آخر تعديل (قبل الحذف بـ{" "}
+                            <strong className="text-amber-700">{notifyDays} يوم</strong>
+                            )، ثم تُحذف المسودة نهائياً بعد{" "}
+                            <strong className="text-rose-700">{expireDays} يوم</strong>.
+                          </span>
+                        ) : (
+                          <span>
+                            سيتم حذف المسودة نهائياً بعد{" "}
+                            <strong className="text-rose-700">{expireDays} يوم</strong>{" "}
+                            من آخر تعديل{" "}
+                            <strong className="text-slate-800">
+                              دون إرسال تنبيه مسبق
+                            </strong>
+                            .
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             );
           })}

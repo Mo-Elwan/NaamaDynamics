@@ -91,12 +91,26 @@ export function formatRuleConditionText(
     ? "يُسمح بتسجيل وحفظ أكثر من مسودة لنفس الخدمة."
     : "يُسمح بحفظ مسودة واحدة فقط لنفس الخدمة في الوقت نفسه.";
 
+  const draftExpireDays = Math.max(1, Number(binding?.draftExpireDays ?? 30) || 30);
+  const notifyBefore = binding?.notifyBeforeDraftDelete !== false;
+  const notifyDays = Math.max(
+    1,
+    Math.min(
+      Math.max(1, draftExpireDays - 1),
+      Number(binding?.notifyBeforeDraftDeleteDays ?? 3) || 3
+    )
+  );
+  const draftExpirationPolicyText = notifyBefore && draftExpireDays > 1
+    ? `تُحذف الطلبات المسودة تلقائياً إذا تجاوزت ${draftExpireDays} يوماً، مع إرسال تنبيه للمستفيد قبل الحذف بـ ${notifyDays} يوم.`
+    : `تُحذف الطلبات المسودة تلقائياً إذا تجاوزت ${draftExpireDays} يوماً (بدون إرسال تنبيه مسبق).`;
+
   return template
     .replace(/\{\{minAge\}\}/g, String(minAge))
     .replace(/\{\{nationalities\}\}/g, allowedNats)
     .replace(/\{\{isicCodes\}\}/g, isicText)
     .replace(/\{\{concurrentPolicyText\}\}/g, concurrentPolicyText)
-    .replace(/\{\{draftPolicyText\}\}/g, draftPolicyText);
+    .replace(/\{\{draftPolicyText\}\}/g, draftPolicyText)
+    .replace(/\{\{draftExpirationPolicyText\}\}/g, draftExpirationPolicyText);
 }
 
 export function buildServiceConditionLines(

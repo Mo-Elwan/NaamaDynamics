@@ -279,6 +279,51 @@ export const BUILTIN_GENERAL_RULES = [
     isActive: true,
     sortOrder: 8,
   },
+  {
+    code: "DRAFT_EXPIRATION_POLICY",
+    nameAr: "حذف الطلبات المسودة تلقائياً بعد مدة محددة",
+    nameEn: "Auto-Delete Expired Draft Requests Policy",
+    description:
+      "حذف المسودات غير المرسلة تلقائياً في حال تجاوزت عدداً محدداً من الأيام، مع خيار إرسال تنبيه للمستفيد قبل الحذف بعدد أيام محدد.",
+    category: "ELIGIBILITY",
+    beneficiaryScope: "ALL",
+    allowedBeneficiaries: JSON.stringify(ALL_BENEFICIARY_TYPES),
+    typeConfigs: JSON.stringify({
+      INDIVIDUAL: {
+        conditionAr: "{{draftExpirationPolicyText}}",
+        wso2Endpoint: null,
+      },
+      BUSINESS: {
+        conditionAr: "{{draftExpirationPolicyText}}",
+        wso2Endpoint: null,
+      },
+      GOVERNMENT: {
+        conditionAr: "{{draftExpirationPolicyText}}",
+        wso2Endpoint: null,
+      },
+      VISITOR: {
+        conditionAr: "{{draftExpirationPolicyText}}",
+        wso2Endpoint: null,
+      },
+      VOLUNTARY: {
+        conditionAr: "{{draftExpirationPolicyText}}",
+        wso2Endpoint: null,
+      },
+    }),
+    paramType: "DRAFT_EXPIRATION",
+    defaultParams: JSON.stringify({
+      draftExpireDays: 30,
+      notifyBeforeDraftDelete: true,
+      notifyBeforeDraftDeleteDays: 3,
+    }),
+    individualConditionAr: "{{draftExpirationPolicyText}}",
+    businessConditionAr: "{{draftExpirationPolicyText}}",
+    individualWso2Endpoint: null,
+    businessWso2Endpoint: null,
+    isBuiltIn: true,
+    isActive: true,
+    sortOrder: 9,
+  },
 ];
 
 let rulesSeeded = false;

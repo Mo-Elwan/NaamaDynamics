@@ -78,6 +78,7 @@ const PARAM_META: Record<string, string> = {
   NATIONALITIES: "معامل: الجنسيات المسموحة",
   ISIC_CODES: "معامل: أنشطة السجل التجاري (ISIC)",
   ALLOW_BOOLEAN: "معامل: السماح / عدم السماح",
+  DRAFT_EXPIRATION: "معامل: حذف المسودة بعد مدة + تنبيه مسبق",
 };
 
 export default function AdminGeneralRulesPage() {
@@ -93,7 +94,13 @@ export default function AdminGeneralRulesPage() {
     description: string;
     allowedBeneficiaries: BeneficiaryType[];
     typeConfigs: Partial<Record<BeneficiaryType, GeneralRuleTypeConfig>>;
-    paramType: "NONE" | "MIN_AGE" | "NATIONALITIES" | "ISIC_CODES" | "ALLOW_BOOLEAN";
+    paramType:
+      | "NONE"
+      | "MIN_AGE"
+      | "NATIONALITIES"
+      | "ISIC_CODES"
+      | "ALLOW_BOOLEAN"
+      | "DRAFT_EXPIRATION";
   }>({
     nameAr: "",
     code: "",
@@ -371,6 +378,7 @@ export default function AdminGeneralRulesPage() {
                 <option value="NATIONALITIES">معامل: الجنسيات المسموحة</option>
                 <option value="ISIC_CODES">معامل: أنشطة السجل التجاري ISIC</option>
                 <option value="ALLOW_BOOLEAN">معامل: السماح / عدم السماح</option>
+                <option value="DRAFT_EXPIRATION">معامل: حذف المسودة بعد مدة + تنبيه مسبق</option>
               </select>
             </div>
 

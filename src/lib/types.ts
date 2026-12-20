@@ -277,6 +277,9 @@ export interface ServiceGeneralRuleBinding {
   allowedIsicCodes?: string[];
   allowConcurrentInProgress?: boolean;
   allowMultipleDrafts?: boolean;
+  draftExpireDays?: number;
+  notifyBeforeDraftDelete?: boolean;
+  notifyBeforeDraftDeleteDays?: number;
   customConditionAr?: string;
 }
 
@@ -350,7 +353,7 @@ export interface GeneralRuleItem {
   beneficiaryScope: string;
   allowedBeneficiaries: BeneficiaryType[];
   typeConfigs: Partial<Record<BeneficiaryType, GeneralRuleTypeConfig>>;
-  paramType: "NONE" | "MIN_AGE" | "NATIONALITIES" | "ISIC_CODES" | "ALLOW_BOOLEAN";
+  paramType: "NONE" | "MIN_AGE" | "NATIONALITIES" | "ISIC_CODES" | "ALLOW_BOOLEAN" | "DRAFT_EXPIRATION";
   defaultParams: Record<string, unknown>;
   individualConditionAr: string;
   businessConditionAr: string;
